@@ -13,7 +13,7 @@ pwsh scripts/New-PackageManifests.ps1 -FromLatestRelease
 param(
     [string]$Version,
     [string]$RepoUrl,
-    # Official site that links the release downloads (winget checks the installer domain against it).
+    # Official site: links the release downloads and serves /download/<tag>/<file> redirects to them (winget InstallerUrl must be on the package domain).
     [string]$SiteUrl = 'https://opsdesk.tools',
     [string]$LatestReleaseApi,
     [string]$ChecksumsFile,
@@ -221,7 +221,7 @@ if ($InstallerSha256 -and $InstallerSha256 -match '^[0-9a-fA-F]{64}$') {
         '  InstallerType: inno',
         'Installers:',
         '- Architecture: x64',
-        "  InstallerUrl: $RepoUrl/releases/download/$tag/OpsDesk-$tag-win-x64-setup.exe",
+        "  InstallerUrl: $SiteUrl/download/$tag/OpsDesk-$tag-win-x64-setup.exe",
         "  InstallerSha256: $($InstallerSha256.ToUpperInvariant())",
         'ManifestType: installer',
         'ManifestVersion: 1.6.0',
