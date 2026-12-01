@@ -15,6 +15,8 @@ param(
     [string]$RepoUrl,
     # Official site: links the release downloads and serves /download/<tag>/<file> redirects to them (winget InstallerUrl must be on the package domain).
     [string]$SiteUrl = 'https://opsdesk.tools',
+    # chocolatey.org username(s) of the package maintainer(s), comma-separated.
+    [string]$ChocolateyOwners = 'opsdesk',
     [string]$LatestReleaseApi,
     [string]$ChecksumsFile,
     [string]$InstallerSha256,
@@ -255,10 +257,12 @@ if ($InstallerSha256 -and $InstallerSha256 -match '^[0-9a-fA-F]{64}$') {
     <id>opsdesk</id>
     <version>$cleanVersion</version>
     <packageSourceUrl>$xmlDocs/docs/PACKAGES.md</packageSourceUrl>
-    <owners>opsdesk</owners>
+    <owners>$([System.Security.SecurityElement]::Escape($ChocolateyOwners))</owners>
     <title>OpsDesk</title>
     <authors>OpsDesk</authors>
-    <projectUrl>$xmlRepo</projectUrl>
+    <projectUrl>$([System.Security.SecurityElement]::Escape($SiteUrl))/</projectUrl>
+    <iconUrl>$([System.Security.SecurityElement]::Escape($SiteUrl))/assets/opsdesk-icon.png</iconUrl>
+    <copyright>Copyright (c) 2026 OpsDesk contributors</copyright>
     <licenseUrl>$xmlRaw/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <projectSourceUrl>$xmlRepo</projectSourceUrl>
@@ -285,7 +289,8 @@ if ($InstallerSha256 -and $InstallerSha256 -match '^[0-9a-fA-F]{64}$') {
   url64bit       = '$installerUrlPs'
   checksum64     = '$installerHashLower'
   checksumType64 = 'sha256'
-  silentArgs     = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+  # Chocolatey installs machine-wide; the Inno installer defaults to per-user, /ALLUSERS selects Program Files.
+  silentArgs     = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS'
   validExitCodes = @(0)
   softwareName   = 'OpsDesk*'
 }
