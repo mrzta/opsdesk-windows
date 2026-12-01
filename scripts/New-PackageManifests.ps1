@@ -13,6 +13,8 @@ pwsh scripts/New-PackageManifests.ps1 -FromLatestRelease
 param(
     [string]$Version,
     [string]$RepoUrl,
+    # Official site that links the release downloads (winget checks the installer domain against it).
+    [string]$SiteUrl = 'https://opsdesk.tools',
     [string]$LatestReleaseApi,
     [string]$ChecksumsFile,
     [string]$InstallerSha256,
@@ -169,9 +171,11 @@ if ($InstallerSha256 -and $InstallerSha256 -match '^[0-9a-fA-F]{64}$') {
         "PackageVersion: $cleanVersion",
         'PackageLocale: en-GB',
         'Publisher: OpsDesk',
-        "PublisherUrl: $RepoUrl",
+        "PublisherUrl: $SiteUrl/",
+        "PublisherSupportUrl: $SiteUrl/support.html",
+        "PrivacyUrl: $SiteUrl/privacy.html",
         'PackageName: OpsDesk',
-        "PackageUrl: $RepoUrl",
+        "PackageUrl: $SiteUrl/",
         'License: MIT',
         "LicenseUrl: $(if (([Uri]$RepoUrl).Host -ieq 'github.com') { "$RepoUrl/raw/main" } else { "$RepoUrl/raw/branch/main" })/LICENSE",
         'ShortDescription: Agentless Windows console for operating Linux servers over SSH.',
