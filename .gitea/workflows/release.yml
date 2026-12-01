@@ -421,9 +421,13 @@ jobs:
             Write-Host "Creating new Gitea release for tag $($env:TAG)..."
             $isPre = ($env:PRERELEASE -eq "true") -or ($env:TAG -match '-')
 
-            # What's new: curated RELEASE_NOTES.md (if present) plus the commit subjects since the previous release.
+            # What's new: only this tag's "### What's new (<tag>)" section of RELEASE_NOTES.md, plus the commit subjects since the previous release.
             $whatsNew = ''
-            if (Test-Path 'RELEASE_NOTES.md') { $whatsNew = (Get-Content 'RELEASE_NOTES.md' -Raw -Encoding UTF8).Trim() }
+            if (Test-Path 'RELEASE_NOTES.md') {
+              $rn = Get-Content 'RELEASE_NOTES.md' -Raw -Encoding UTF8
+              $m = [regex]::Match($rn, "(?ms)^### What's new \($([regex]::Escape($env:TAG))\)\s*$.*?(?=^### |\z)")
+              if ($m.Success) { $whatsNew = $m.Value.Trim() } else { Write-Warning "RELEASE_NOTES.md has no section for $($env:TAG)" }
+            }
             $changes = ''
             try {
               $prev = @(Invoke-RestMethod -Method Get -Uri "$releaseBase`?limit=5" -Headers $headers) | Where-Object { $_.tag_name -ne $env:TAG } | Select-Object -First 1
@@ -441,7 +445,7 @@ jobs:
             }
 
             $notes = @(
-              "## OpsDesk $($env:TAG) ($($env:SHORT))"
+              "## OpsDesk $($env:TAG)"
               ""
               $(if ($whatsNew) { $whatsNew; "" })
               $(if ($changes) { $changes; "" })
@@ -451,13 +455,13 @@ jobs:
               ""
               "- **Standalone EXE (no unzip needed):** Download and run ``OpsDesk-$($env:TAG)-win-x64.exe`` directly."
               "- **Windows Installer:** Run ``OpsDesk-$($env:TAG)-win-x64-setup.exe`` for Start Menu shortcut and clean uninstaller."
-              "- **WinGet, Chocolatey & Scoop:** ``winget install OpsDesk.OpsDesk`` (or ``winget install opsdesk``), ``choco install opsdesk`` (``.nupkg`` attached), or install from the attached ``opsdesk.json`` Scoop manifest."
+              "- **Package managers:** the WinGet manifests, Chocolatey ``.nupkg`` and Scoop ``opsdesk.json`` for this version are attached. See the README for which package managers carry OpsDesk."
               "- **SHA-256 Checksums:** Verified automatically by *Settings > Check for updates > Install update*, or manually against ``SHA256SUMS.txt``."
             ) -join "`n"
             $body = @{
               tag_name         = $env:TAG
               target_commitish = $env:SHA
-              name             = "OpsDesk $($env:TAG) ($($env:SHORT))"
+              name             = "OpsDesk $($env:TAG)"
               body             = $notes
               draft            = $false
               prerelease       = $isPre

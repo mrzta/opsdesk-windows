@@ -1,26 +1,13 @@
 ### What's new (v2.2.0)
 
-- OpsDesk has a new home: this repository. In-app update checks now use its release feed, and releases are published only from version tags
-- Install with Windows Package Manager: `winget install OpsDesk.OpsDesk` (once the manifest is accepted into winget-pkgs)
-- Unused code and tests removed (no user-visible change)
-
-- Security page redesigned: Overview with per-host grades and passed checks, Findings with accept-risk, Intrusion prevention (local attacks in full, community blocklist as count plus IP lookup), Exposure, Access and Credentials tabs. Pausing enforcement needs a typed host name and auto-resumes.
-
-- DNS zones redesign: a full-width zones list plus detail pane with provider icons, record counts and issue badges, a filter box, and a Manage providers panel. The legacy single Cloudflare token section is migrated automatically into the encrypted multi-provider store and removed. Connect only the fields a provider needs, with its token page and minimum read-only scope, test it, and never see the secret again (•••• last 4)
-- Zone detail: nameserver match, DNSSEC, CAA, SPF lookup count, DKIM key strength and DMARC policy as status chips; a records table with relative names and full FQDN tooltips, Cloudflare proxy state, human TTLs, host chips for managed IPs, inline expansion for long TXT/DKIM values, semantic labels, filters and row actions (copy, propagation, certificate watch, uptime monitor, provider)
-- Read-only DNS health checks: proxied-origin exposure, dangling CNAMEs and takeover-prone targets, decommissioned/unknown host IPs, A/AAAA mismatches, MX targets without addresses, SPF >10 lookups or multiple records, missing/weak DMARC and DKIM, nameserver mismatch, CAA and DNSSEC. Findings feed the attention model and notification pipeline; external IPs stay informational
-- Optional Terraform drift per zone: compare live records with a local state file or `terraform show -json` working directory, read-only (never plan/apply); drift rows are highlighted and marked "Differs from Terraform" or "Not in Terraform"
-- DNS zones DEBUG states (`OPSDESK_DNS_DEBUG=Empty|AuthFailed|RateLimited|Drift`) and empty/partial/stale/error states. Health now sweeps every zone in the background every 30 minutes (staggered), so zone list badges use live findings; DKIM rows expand/collapse inline; IPv4-only mail can be accepted as intentional (with the PTR explanation); CAA/DMARC findings copy a recommended `cloudflare_record` Terraform snippet keeping the existing DMARC `rua`
-
-- Data & Backups redesign: one page for the whole fleet with Overview, Backup sets, Snapshots, Restore, Repositories and Databases tabs. Every database, volume, path and host-config item gets an A–F Data Safety grade ("F · Not backed up", "C · Local repository only", "A · 2 repos incl. off-site, checked and restore verified") and the header sums up "N volumes · N databases · N protected · N at risk"
-- Backup sets support restic (default) and borg, multiple repositories including off-site, systemd timers on the host (or runs from OpsDesk), 7/4/6/1 retention, weekly checks, weekly automated test restores, typed pre/post hooks, and encrypted root-only repository credentials
-- Sources are backup sets, not loose files: PostgreSQL/MySQL/MariaDB/MongoDB are streamed from `pg_dump`/`mysqldump`/`mongodump` straight into the repository, SQLite uses `.backup`, Redis is opt-in only when persistence matters, Docker volumes resolve their mountpoints, compose paths are suggested, and host config bundles `/etc`, cron and the package list
-- Restore is verified: test restores use a temporary container or directory, sanity-check the result and clean up; real restores default to a new database/directory, and in-place restore is Tier 3 with a typed target and a mandatory fresh safety snapshot
-- Repositories tab: local, SFTP/SSH, S3-compatible, Azure, GCS, REST and rclone; size, dedup, snapshot count, last check, stale locks and reachability; check/unlock/key export; existing borgmatic/resticprofile/autorestic repositories are discovered and adopted read-only first
-- Snapshots tab: per set/repo list, tree browse, diff two snapshots, restore and a typed Tier 3 forget. Legacy plain-text dumps under `/var/backups/opsdesk/databases` are detected and never deleted automatically
-- Databases tab now detects Redis/Valkey and MongoDB containers and native services as well as PostgreSQL/MariaDB; container IDs are shortened outside the detail view; coverage links straight into a backup set
-- Backup failures, stale snapshots, failed repository checks and failed test restores now reach the existing notification pipeline and the Data sidebar attention dot, and every install/run/restore/check/unlock is recorded in Activity
-- DEBUG states (`OPSDESK_BACKUP_DEBUG=NotBackedUp|LastRunFailed|…`) render every empty, failure, stale, missing-tool, legacy, locked, unreachable and verified state without contacting a host
+- **Security page redesigned:** per-host grades and passed checks, findings you can accept as a risk, intrusion prevention (local attacks in full, community blocklist as a count with IP lookup), and Exposure, Access and Credentials tabs. Pausing enforcement asks you to type the host name and resumes on its own.
+- **DNS zones redesigned:** a zones list with a detail pane, provider icons, record counts and issue badges. Providers connect with read-only tokens kept encrypted (only the last 4 characters are ever shown again); the old single Cloudflare token moves over automatically.
+- **Read-only DNS health checks** on every zone, refreshed in the background: exposed proxied origins, dangling CNAMEs, stale host IPs, SPF, DKIM, DMARC, CAA, DNSSEC and nameserver mismatches. Findings raise notifications.
+- **Optional Terraform drift check per zone:** compares live records with your Terraform state, read-only (never plans or applies).
+- **Data & Backups redesigned:** one page for the whole fleet with an A–F data-safety grade for every database, volume and path. Backup sets use restic or borg, with multiple repositories including off-site, scheduled checks and automatic test restores.
+- **Safer restores:** test restores go to a temporary container or folder; real restores default to a new target, and restoring in place takes a fresh safety snapshot first.
+- **Backup alerts:** failed runs, stale snapshots, failed checks and failed test restores now send notifications.
+- **New home:** OpsDesk now lives in this repository, and the in-app update check follows it.
 
 ### What's new (v2.1.30)
 
