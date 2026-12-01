@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.KubernetesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24,16,24,24" Spacing="16" MaxWidth="1100">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Kubernetes" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="No hosts yet" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
+                <ComboBox x:Name="NamespaceCombo" Grid.Column="2" Width="150" PlaceholderText="Namespace" IsEditable="True" VerticalAlignment="Center" SelectionChanged="OnNamespaceChanged" />
+                <Button Grid.Column="3" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="StatusBar" IsOpen="False" IsClosable="True" />
+
+            <Pivot x:Name="PageTabs" SelectionChanged="OnTabChanged">
+                <PivotItem Header="Overview">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <TextBlock Text="CLUSTER" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="ClusterPanel" Spacing="6" />
+
+                        <TextBlock Text="NODES" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="NodesPanel" Spacing="6" />
+
+                        <TextBlock Text="WARNING EVENTS" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="EventsPanel" Spacing="6" />
+                    </StackPanel>
+                </PivotItem>
+
+                <PivotItem Header="Workloads">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <TextBlock Text="PODS (UNHEALTHY FIRST)" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="PodsPanel" Spacing="6" />
+
+                        <TextBlock Text="WORKLOADS (GUARDED)" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="WorkloadsPanel" Spacing="8" />
+
+                        <TextBlock Text="JOBS FROM CRON" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="JobsPanel" Spacing="8" />
+
+                        <TextBlock Text="PORT FORWARD (VIA SSH -L)" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="PortForwardPanel" Spacing="8" />
+                    </StackPanel>
+                </PivotItem>
+
+                <PivotItem Header="Networking">
+                    <StackPanel x:Name="NetworkingPanel" Spacing="8" Margin="0,8,0,0" />
+                </PivotItem>
+
+                <PivotItem Header="Storage &amp; Helm">
+                    <StackPanel x:Name="StoragePanel" Spacing="8" Margin="0,8,0,0" />
+                </PivotItem>
+
+                <PivotItem Header="Config &amp; GitOps">
+                    <StackPanel x:Name="ConfigPanel" Spacing="8" Margin="0,8,0,0" />
+                </PivotItem>
+            </Pivot>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

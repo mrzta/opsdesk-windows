@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.DatabasesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24,16,24,24" Spacing="16" MaxWidth="1100">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Databases &amp; caches" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Text="Read-only posture for PostgreSQL, MariaDB/MySQL, SQLite, Redis/Valkey and MongoDB." />
+                </StackPanel>
+                <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="No hosts yet" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
+                <Button Grid.Column="2" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="StatusBar" IsOpen="False" IsClosable="True" />
+
+            <TextBlock Text="DETECTED TARGETS" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="TargetsPanel" Spacing="6" />
+
+            <TextBlock Text="ADD TARGET" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="AddPanel" Spacing="6" />
+
+            <TextBlock Text="HEALTH" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="HealthPanel" Spacing="8" />
+
+            <TextBlock Text="LOGICAL DUMPS" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="DumpsPanel" Spacing="8" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

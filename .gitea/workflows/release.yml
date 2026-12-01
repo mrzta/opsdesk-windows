@@ -1,0 +1,507 @@
+name: Build & Release OpsDesk
+
+# Every push builds, tests, scans (Roslyn security analyzers, secret patterns, vulnerable NuGet packages) and packages. Only v* tags and manual dispatch publish a release (dispatch without a tag increments the patch of the latest release); branch pushes publish nothing.
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.0). Leave empty to auto-generate v0.2.<run_number>.'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark Gitea release as pre-release'
+        required: false
+        type: boolean
+        default: false
+
+# Serialise runs so two quick pushes cannot pick the same auto-incremented version.
+concurrency:
+  group: opsdesk-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    # WinUI 3 (Windows App SDK) requires a Windows runner for XAML/PRI compilation.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:GIT_TERMINAL_PROMPT = '0'
+          # actions/checkout is a JavaScript action and needs Node.js on the runner host, which a freshly
+          # provisioned runner does not have. Clone with git (installed for the runner) instead.
+          $ref = if ($env:REF_TYPE -eq 'tag') { "refs/tags/$($env:REF_NAME)" } else { "refs/heads/$($env:REF_NAME)" }
+          # The credential goes in via GIT_CONFIG_* environment variables (http.extraHeader), so it is never
+          # in a remote URL, .git/config or any process command line.
+          $basicUsers = @('oauth2')
+          git init -q .
+          git remote add origin "$($env:SERVER_URL)/$($env:REPO).git"
+          $fetched = $false
+          foreach ($user in $basicUsers) {
+            $pair = "${user}:$($env:TOKEN)"
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pair))
+            $env:GIT_CONFIG_COUNT = '1'
+            $env:GIT_CONFIG_KEY_0 = 'http.extraHeader'
+            $env:GIT_CONFIG_VALUE_0 = "Authorization: Basic $b64"
+            git fetch -q --depth 1 origin $ref
+            if ($LASTEXITCODE -eq 0) { $fetched = $true; break }
+            Write-Host 'Fetch failed with this credential form; trying the next one.'
+          }
+          Remove-Item Env:GIT_CONFIG_COUNT, Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0 -ErrorAction SilentlyContinue
+          if (-not $fetched) { throw 'git fetch failed; check that the Actions token can read this repository.' }
+          git checkout -q --force FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git checkout failed.' }
+          git --no-pager log --oneline -1
+
+      - name: Ensure .NET 11 SDK
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+
+          $hasSdk11 = $false
+          if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+            $sdks = & dotnet --list-sdks 2>$null
+            if ($sdks -match '^11\.0\.') {
+              $hasSdk11 = $true
+              Write-Host "Found existing .NET 11 SDK:"
+              $sdks | ForEach-Object { Write-Host "  $_" }
+            }
+          }
+
+          if (-not $hasSdk11) {
+            Write-Host "Installing .NET 11 SDK via official dotnet-install.ps1..."
+            $installerScript = Join-Path $env:TEMP "dotnet-install.ps1"
+            Invoke-WebRequest -Uri "https://dot.net/v1/dotnet-install.ps1" -OutFile $installerScript
+            # Pinned SHA-256 of dotnet-install.ps1 (reviewed 2026-11-28). If Microsoft updates the script this fails closed: re-review it and update the hash.
+            $expectedInstallerSha256 = 'E8B873E18A81E5C4CD8AB69D84DAC8FEAD291D50B3C44633CD7FDDAD709A13D6'
+            if ([string]::IsNullOrWhiteSpace($expectedInstallerSha256)) { throw 'dotnet-install.ps1 SHA-256 is not pinned in release.yml; pin it or pre-install the .NET 11 SDK on the runner.' }
+            $actual = (Get-FileHash $installerScript -Algorithm SHA256).Hash
+            if ($actual -ne $expectedInstallerSha256.Trim()) { throw "dotnet-install.ps1 SHA-256 mismatch (got $actual)." }
+            & $installerScript -Channel 11.0 -InstallDir (Join-Path $env:USERPROFILE ".dotnet")
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          # Put the SDK on PATH for later steps: a SYSTEM-run runner keeps it under its profile.
+          $exe = Join-Path $env:USERPROFILE ".dotnet\dotnet.exe"
+          if (Test-Path $exe) {
+            $dir = Split-Path $exe
+            $utf8 = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::AppendAllText($env:GITHUB_PATH, "$dir`n", $utf8)
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "DOTNET_ROOT=$dir`n", $utf8)
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "Path=$dir;$env:Path`n", $utf8)
+            $env:PATH = "$dir;$env:PATH"
+          }
+
+          & dotnet --info
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Restore solution
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & dotnet restore OpsDesk.slnx --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build & run unit tests
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & dotnet build OpsDesk.slnx -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & dotnet test --project tests/OpsDesk.Core.Tests/OpsDesk.Core.Tests.csproj -c Release --no-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Static security analysis (Roslyn CA security rules)
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # All CA2xxx/CA3xxx/CA5xxx security rules at warning level, treated as errors. Open-source .NET analyzers only.
+          foreach ($p in 'src/OpsDesk.Core/OpsDesk.Core.csproj', 'src/OpsDesk.App/OpsDesk.App.csproj') {
+            & dotnet build $p -c Release --no-restore --no-incremental -p:AnalysisModeSecurity=All -p:TreatWarningsAsErrors=true
+            if ($LASTEXITCODE -ne 0) { throw "Security analyzers reported findings in $p" }
+          }
+
+      - name: Secret & dependency vulnerability scan
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell -NoProfile -File scripts/Scan-Secrets.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = & dotnet list OpsDesk.slnx package --vulnerable --include-transitive 2>&1 | Out-String
+          $listExit = $LASTEXITCODE
+          Write-Host $out
+          if ($listExit -ne 0) { throw "dotnet list package --vulnerable failed (exit $listExit); the vulnerability scan did not run." }
+          if ($out -match 'has the following vulnerable packages') { throw 'Vulnerable NuGet packages found; see the list above.' }
+
+      - name: Determine release metadata
+        id: meta
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $refType   = $env:REF_TYPE
+          $refName   = $env:REF_NAME
+          $inputTag  = $env:INPUT_TAG
+
+          $publish = 'true'
+          if ($refType -eq "tag" -and $refName -like "v*") {
+            $tag = $refName
+          } elseif (-not [string]::IsNullOrWhiteSpace($inputTag)) {
+            $tag = $inputTag.Trim()
+          } else {
+            # Branch push or dispatch without a tag: bump the patch of the highest existing release.
+            # Branch pushes only use this as the build version and never publish.
+            $headers = @{ Authorization = "token $($env:TOKEN)"; Accept = 'application/json' }
+            $existing = @()
+            try {
+              $existing = Invoke-RestMethod -Uri "$($env:API)/repos/$($env:REPO)/tags?limit=200" -Headers $headers
+            } catch {
+              Write-Warning "Could not list tags: $($_.Exception.Message)"
+            }
+            $versions = @($existing | ForEach-Object { if ($_.name -match '^v?(\d+\.\d+\.\d+)$') { [version]$Matches[1] } } | Sort-Object)
+            if ($versions.Count -gt 0) {
+              $top = $versions[-1]
+              $tag = "v$($top.Major).$($top.Minor).$($top.Build + 1)"
+            } else {
+              $tag = 'v1.0.0'
+            }
+            if ($env:EVENT_NAME -ne 'workflow_dispatch') { $publish = 'false' }
+          }
+          $short = $env:SHA.Substring(0, 7)
+
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') {
+            throw 'Release tag is not of the form vMAJOR.MINOR.PATCH[-suffix].'
+          }
+          if ($tag -match '(\d+\.\d+\.\d+)') {
+            $version = $Matches[1]
+          } else {
+            throw "Release tag '$tag' has no MAJOR.MINOR.PATCH version."
+          }
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "short=$short" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "publish=$publish" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Release Tag: $tag | Version: $version | Publish: $publish"
+
+      - name: Publish single-file self-contained WinUI 3 app (win-x64)
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          # 'Stop' turns any native stderr line into a terminating error with no output, which hid the
+          # real reason this step failed; capture the output and decide on the exit code instead.
+          $ErrorActionPreference = 'Continue'
+          $version = "${{ steps.meta.outputs.version }}"
+          $publishDir = Join-Path $PWD "artifacts\publish\win-x64"
+          $log = Join-Path $env:TEMP 'opsdesk-publish.log'
+          New-Item -ItemType Directory -Force -Path (Join-Path $PWD 'artifacts') | Out-Null
+          if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
+
+          & dotnet publish src/OpsDesk.App/OpsDesk.App.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:IncludeAllContentForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -p:AssemblyVersion=$version.0 `
+            -p:FileVersion=$version.0 `
+            -o $publishDir 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '--- dotnet publish output (tail) ---'
+            Get-Content $log -Tail 60 | ForEach-Object { Write-Host $_ }
+            exit $LASTEXITCODE
+          }
+          $ErrorActionPreference = 'Stop'
+
+          $exePath = Join-Path $publishDir "OpsDesk.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "Expected OpsDesk.exe in $publishDir"
+          }
+          $sizeMb = [Math]::Round((Get-Item $exePath).Length / 1MB, 1)
+          Write-Host "Published single-file OpsDesk.exe ($sizeMb MB)"
+          if ($sizeMb -lt 20) {
+            throw "Published OpsDesk.exe is unexpectedly small ($sizeMb MB); self-contained WinUI 3 bundle may be incomplete."
+          }
+
+      - name: Build Microsoft Store uploads, x64 + ARM64 (unsigned; Partner Center signs them)
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # One .msixupload with one x64+ARM64 .msixbundle (the Store requires a bundle; per-arch bundles collide as _Neutral_).
+          # Build-StorePackage verifies identity, version, MinVersion and each PE machine type (0x8664 / 0xAA64).
+          & powershell -NoProfile -File scripts/Build-StorePackage.ps1 -Version "${{ steps.meta.outputs.version }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Ensure Inno Setup 6
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            Write-Host 'Inno Setup 6 not found; installing 6.7.4 silently...'
+            $setup = Join-Path $env:TEMP 'innosetup-6.7.4.exe'
+            Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+            # SHA-256 published by the vendor on the GitHub release (is-6_7_4).
+            $expectedInnoSha256 = 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
+            $actualInno = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualInno -ne $expectedInnoSha256) { throw "Inno Setup installer SHA-256 mismatch (got $actualInno)." }
+            $proc = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'
+            if ($proc.ExitCode -ne 0) { throw "Inno Setup installer failed with exit code $($proc.ExitCode)" }
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw 'ISCC.exe not found after installing Inno Setup 6.' }
+          Write-Host "Using $iscc"
+          Split-Path $iscc | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Package standalone EXE & Windows installer EXE
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $version = "${{ steps.meta.outputs.version }}"
+          $publishDir = Join-Path $PWD "artifacts\publish\win-x64"
+          $distDir = Join-Path $PWD "artifacts\dist"
+          if (Test-Path $distDir) { Remove-Item -Recurse -Force $distDir }
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+
+          # 1. Direct downloadable standalone single-file EXE (no unzip required)
+          $standaloneExe = Join-Path $distDir "OpsDesk-$tag-win-x64.exe"
+          Copy-Item -Path (Join-Path $publishDir "OpsDesk.exe") -Destination $standaloneExe -Force
+          Write-Host "Prepared standalone EXE: $standaloneExe"
+
+          # 1b. Store uploads (for Partner Center; not double-click installable). Skipped while the manifest still has placeholder identity.
+          $manifestText = Get-Content (Join-Path $PWD "src\OpsDesk.App\Package.appxmanifest") -Raw
+          $placeholderIdentity = $manifestText -match 'REPLACE'
+          if ($placeholderIdentity) { Write-Host "Package.appxmanifest has placeholder identity (REPLACE); not attaching Store packages." }
+          else {
+            $upload = Get-ChildItem (Join-Path $PWD "artifacts\store") -Filter *.msixupload -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $upload) { throw "Missing Store .msixupload" }
+            Copy-Item $upload.FullName (Join-Path $distDir "OpsDesk-$tag-store-x64-arm64.msixupload") -Force
+            Write-Host "Included Store upload (x64 + ARM64 bundle)"
+          }
+
+          # 2. Windows installer EXE via Inno Setup (Start Menu shortcut + uninstaller)
+          $isccCandidates = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) }
+
+          $iscc = $isccCandidates | Select-Object -First 1
+          if ($iscc) {
+            Write-Host "Compiling installer with $iscc..."
+            $setupBase = "OpsDesk-$tag-win-x64-setup"
+            & $iscc `
+              "/DAppVersion=$version" `
+              "/DAppUrl=${{ github.server_url }}/${{ github.repository }}" `
+              "/DSourceDir=$publishDir" `
+              "/DOutputDir=$distDir" `
+              "/DOutputBaseFilename=$setupBase" `
+              "installer\OpsDesk.iss"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host "Created installer: $(Join-Path $distDir "$setupBase.exe")"
+          } else {
+            Write-Warning "Inno Setup (ISCC.exe) not found on runner; releasing standalone EXE only."
+          }
+
+          # 3. WinGet, Scoop & Chocolatey manifests (wired to exact release SHA-256 digests)
+          $exeHash = (Get-FileHash $standaloneExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $setupExePath = Join-Path $distDir "OpsDesk-$tag-win-x64-setup.exe"
+          $setupHash = if (Test-Path $setupExePath) { (Get-FileHash $setupExePath -Algorithm SHA256).Hash.ToLowerInvariant() } else { '' }
+          $manifestDir = Join-Path $PWD "artifacts\manifests"
+          & powershell -NoProfile -File scripts/New-PackageManifests.ps1 `
+            -Version $version `
+            -RepoUrl "${{ github.server_url }}/${{ github.repository }}" `
+            -LatestReleaseApi "${{ github.api_url }}/repos/${{ github.repository }}/releases/latest" `
+            -StandaloneSha256 $exeHash `
+            -InstallerSha256 $setupHash `
+            -OutDir $manifestDir `
+            -PackChocolatey
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Copy-Item (Join-Path $manifestDir "scoop\opsdesk.json") (Join-Path $distDir "opsdesk.json") -Force
+          $wingetTree = Join-Path $manifestDir "winget\manifests"
+          if (Test-Path $wingetTree) {
+            Compress-Archive -Path $wingetTree -DestinationPath (Join-Path $distDir "OpsDesk-$tag-winget-manifests.zip") -Force
+          }
+          $nupkg = Get-ChildItem (Join-Path $manifestDir "chocolatey") -Filter "*.nupkg" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($nupkg) {
+            Copy-Item $nupkg.FullName (Join-Path $distDir $nupkg.Name) -Force
+          } elseif (Test-Path (Join-Path $manifestDir "chocolatey\opsdesk.nuspec")) {
+            Compress-Archive -Path (Join-Path $manifestDir "chocolatey\*") -DestinationPath (Join-Path $distDir "OpsDesk-$tag-chocolatey.zip") -Force
+          }
+
+          # 4. SHA-256 checksums
+          $checksumLines = Get-ChildItem $distDir -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $checksumPath = Join-Path $distDir "SHA256SUMS.txt"
+          # BOM-less UTF-8 so `sha256sum -c` and the in-app verifier read the first line correctly
+          [System.IO.File]::WriteAllText($checksumPath, (($checksumLines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+          Get-Content $checksumPath
+
+          # 5. Detached ECDSA P-256 signature over SHA256SUMS.txt (verified by the in-app updater when a public key is embedded)
+          if (-not [string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_KEY)) {
+            $ecdsa = [System.Security.Cryptography.ECDsa]::Create()
+            $ecdsa.ImportPkcs8PrivateKey([Convert]::FromBase64String($env:UPDATE_SIGNING_KEY.Trim()), [ref]$null)
+            $sig = $ecdsa.SignData([System.IO.File]::ReadAllBytes($checksumPath), [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
+            [System.IO.File]::WriteAllText("$checksumPath.sig", [Convert]::ToBase64String($sig), [System.Text.UTF8Encoding]::new($false))
+            Write-Host "Signed SHA256SUMS.txt"
+          } else {
+            Write-Warning "UPDATE_SIGNING_KEY secret not set; SHA256SUMS.txt is unsigned."
+          }
+      - name: Create Gitea Release & Upload Assets
+        if: ${{ success() && steps.meta.outputs.publish == 'true' }}
+        env:
+          API_URL: ${{ github.api_url }}
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          SHORT: ${{ steps.meta.outputs.short }}
+          SHA: ${{ github.sha }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:TOKEN)) {
+            throw "Gitea token is empty. Ensure Actions token permissions are enabled on this repository."
+          }
+
+          $headers = @{
+            "Authorization" = "token $($env:TOKEN)"
+            "Accept"        = "application/json"
+          }
+
+          $releaseBase = "$($env:API_URL)/repos/$($env:REPO)/releases"
+          $release = $null
+
+          try {
+            $release = Invoke-RestMethod -Method Get -Uri "$releaseBase/tags/$($env:TAG)" -Headers $headers
+            Write-Host "Found existing release #$($release.id) for tag $($env:TAG)."
+          } catch {
+            Write-Host "Creating new Gitea release for tag $($env:TAG)..."
+            $isPre = ($env:PRERELEASE -eq "true") -or ($env:TAG -match '-')
+
+            # What's new: curated RELEASE_NOTES.md (if present) plus the commit subjects since the previous release.
+            $whatsNew = ''
+            if (Test-Path 'RELEASE_NOTES.md') { $whatsNew = (Get-Content 'RELEASE_NOTES.md' -Raw -Encoding UTF8).Trim() }
+            $changes = ''
+            try {
+              $prev = @(Invoke-RestMethod -Method Get -Uri "$releaseBase`?limit=5" -Headers $headers) | Where-Object { $_.tag_name -ne $env:TAG } | Select-Object -First 1
+              if ($prev) {
+                $prevSha = (Invoke-RestMethod -Method Get -Uri "$($env:API_URL)/repos/$($env:REPO)/tags/$($prev.tag_name)" -Headers $headers).commit.sha
+                $cmp = Invoke-RestMethod -Method Get -Uri "$($env:API_URL)/repos/$($env:REPO)/compare/$prevSha...$($env:SHA)" -Headers $headers
+                $subjects = @($cmp.commits | ForEach-Object { ($_.commit.message -split "`n")[0].Trim() } |
+                  Where-Object { $_ -and $_ -notmatch '^Merge ' } | Select-Object -Unique -First 40)
+                if ($subjects.Count -gt 0) {
+                  $changes = "### Changes since $($prev.tag_name)`n`n" + (($subjects | ForEach-Object { "- $_" }) -join "`n")
+                }
+              }
+            } catch {
+              Write-Warning "Could not build the change list: $($_.Exception.Message)"
+            }
+
+            $notes = @(
+              "## OpsDesk $($env:TAG) ($($env:SHORT))"
+              ""
+              $(if ($whatsNew) { $whatsNew; "" })
+              $(if ($changes) { $changes; "" })
+              "### Install"
+              ""
+              "Self-contained Windows 11 (x64) build (.NET 11 + WinUI 3)."
+              ""
+              "- **Standalone EXE (no unzip needed):** Download and run ``OpsDesk-$($env:TAG)-win-x64.exe`` directly."
+              "- **Windows Installer:** Run ``OpsDesk-$($env:TAG)-win-x64-setup.exe`` for Start Menu shortcut and clean uninstaller."
+              "- **WinGet, Chocolatey & Scoop:** ``winget install OpsDesk.OpsDesk`` (or ``winget install opsdesk``), ``choco install opsdesk`` (``.nupkg`` attached), or install from the attached ``opsdesk.json`` Scoop manifest."
+              "- **SHA-256 Checksums:** Verified automatically by *Settings > Check for updates > Install update*, or manually against ``SHA256SUMS.txt``."
+            ) -join "`n"
+            $body = @{
+              tag_name         = $env:TAG
+              target_commitish = $env:SHA
+              name             = "OpsDesk $($env:TAG) ($($env:SHORT))"
+              body             = $notes
+              draft            = $false
+              prerelease       = $isPre
+            } | ConvertTo-Json -Depth 4
+
+            $release = Invoke-RestMethod -Method Post -Uri $releaseBase -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+            Write-Host "Created release #$($release.id): $($release.html_url)"
+          }
+
+          $releaseId = $release.id
+          $existingAssets = @()
+          try {
+            $existingAssets = Invoke-RestMethod -Method Get -Uri "$releaseBase/$releaseId/assets" -Headers $headers
+          } catch { }
+
+          $distDir = Join-Path $PWD "artifacts\dist"
+          foreach ($file in (Get-ChildItem $distDir -File | Sort-Object Name)) {
+            $duplicate = $existingAssets | Where-Object { $_.name -eq $file.Name }
+            foreach ($old in $duplicate) {
+              Write-Host "Removing previous asset $($old.name) (id $($old.id))..."
+              Invoke-RestMethod -Method Delete -Uri "$releaseBase/$releaseId/assets/$($old.id)" -Headers $headers | Out-Null
+            }
+
+            Write-Host "Uploading $($file.Name) ($([Math]::Round($file.Length / 1MB, 2)) MB)..."
+            $encodedName = [System.Uri]::EscapeDataString($file.Name)
+            $uploadUrl = "$releaseBase/$releaseId/assets?name=$encodedName"
+
+            # The auth header is read from a private BOM-less curl config file so the token never appears in argv
+            # (piping it on stdin kept adding a BOM under Windows PowerShell 5.1 and curl rejected the first line).
+            $curlCfg = Join-Path ([System.IO.Path]::GetTempPath()) ("curl-" + [Guid]::NewGuid().ToString("N") + ".cfg")
+            try {
+              [System.IO.File]::WriteAllText($curlCfg, "header = `"Authorization: token $($env:TOKEN)`"`n", (New-Object System.Text.UTF8Encoding($false)))
+              & curl.exe --fail --silent --show-error `
+                -K $curlCfg `
+                -X POST $uploadUrl `
+                -H "Accept: application/json" `
+                -F "attachment=@$($file.FullName)"
+              $curlExit = $LASTEXITCODE
+            } finally {
+              Remove-Item -LiteralPath $curlCfg -Force -ErrorAction SilentlyContinue
+            }
+            if ($curlExit -ne 0) {
+              throw "Failed uploading asset $($file.Name)"
+            }
+          }
+
+          Write-Host "Release published successfully: $($release.html_url)"

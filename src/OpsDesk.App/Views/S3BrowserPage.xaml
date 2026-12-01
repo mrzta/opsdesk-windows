@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.S3BrowserPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:t="using:OpsDesk.Core.Transfers">
+
+    <Grid RowSpacing="12" Padding="24,16,24,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header & S3 Profile Selector -->
+        <StackPanel Spacing="10">
+            <StackPanel Spacing="2">
+                <TextBlock Text="S3 Object Storage Client" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="Connect to RustFS, MinIO, Cloudflare R2, Backblaze B2, Wasabi, or AWS S3 with DPAPI-encrypted keys and drag-and-drop uploads." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <Grid ColumnSpacing="6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="S3ProfileCombo" HorizontalAlignment="Stretch" MaxWidth="520" PlaceholderText="No S3 profiles yet" SelectionChanged="OnProfileChanged" />
+                <Button Grid.Column="1" Content="+ Add S3 Profile" Style="{StaticResource AccentButtonStyle}" Click="OnAddProfileClick" />
+                <Button x:Name="EditProfileButton" Grid.Column="2" Content="Edit" Click="OnEditProfileClick" IsEnabled="False" />
+                <Button x:Name="RemoveProfileButton" Grid.Column="3" Content="Remove" Click="OnDeleteProfileClick" IsEnabled="False" />
+            </Grid>
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+        </StackPanel>
+
+        <!-- Bucket, Prefix & Filter Controls -->
+        <Grid Grid.Row="1" ColumnSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="170" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="80" />
+                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <ComboBox x:Name="BucketCombo" HorizontalAlignment="Stretch" PlaceholderText="No buckets yet" SelectionChanged="OnBucketChanged" />
+            <Button x:Name="CreateBucketButton" Grid.Column="1" Content="+ Bucket" Click="OnCreateBucketClick" IsEnabled="False" />
+            <Button x:Name="UpPrefixButton" Grid.Column="2" Content="Up" Click="OnUpPrefixClick" IsEnabled="False" />
+            <TextBox x:Name="PrefixBox" Grid.Column="3" PlaceholderText="Prefix (e.g. backups/2026/) — press Enter" KeyDown="OnPrefixKeyDown" IsEnabled="False" />
+            <TextBox x:Name="ObjectFilterBox" Grid.Column="4" PlaceholderText="Filter objects…" TextChanged="OnObjectFilterChanged" IsEnabled="False" />
+            <Button x:Name="RefreshObjectsButton" Grid.Column="5" Content="Refresh" Click="OnRefreshObjectsClick" IsEnabled="False" />
+            <DropDownButton x:Name="UploadObjectsButton" Grid.Column="6" Content="Upload" IsEnabled="False">
+                <DropDownButton.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuFlyoutItem Text="Upload Files…" Click="OnUploadObjectClick" />
+                        <MenuFlyoutItem Text="Upload Folder…" Click="OnUploadFolderClick" />
+                    </MenuFlyout>
+                </DropDownButton.Flyout>
+            </DropDownButton>
+        </Grid>
+
+        <!-- Status Bar & Transfer Progress -->
+        <StackPanel Grid.Row="2" Spacing="8">
+            <ProgressBar x:Name="S3BusyBar" IsIndeterminate="True" Visibility="Collapsed" />
+
+            <Border x:Name="S3TransferCard" Style="{StaticResource CardBorderStyle}" Padding="12,10" Visibility="Collapsed">
+                <StackPanel Spacing="6">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="S3TransferLabel" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="1" Content="Cancel" Padding="8,2" FontSize="11" Click="OnCancelS3TransferClick" />
+                    </Grid>
+                    <ProgressBar x:Name="S3TransferProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" />
+                </StackPanel>
+            </Border>
+
+            <InfoBar x:Name="S3StatusBar" IsOpen="False" IsClosable="True" />
+        </StackPanel>
+
+        <!-- Objects List (Supports Drag & Drop!) -->
+        <Border
+            Grid.Row="3"
+            Style="{StaticResource CardBorderStyle}"
+            Padding="12"
+            AllowDrop="True"
+            DragOver="OnObjectsDragOver"
+            Drop="OnObjectsDrop">
+            <Grid>
+                <ProgressRing x:Name="BusyRing" IsActive="False" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Width="36" Height="36" />
+
+                <StackPanel
+                    x:Name="EmptyStatePanel"
+                    Visibility="Visible"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="8">
+                    <FontIcon Glyph="&#xE753;" FontSize="34" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="EmptyStateText" Text="Add an S3 profile (RustFS, MinIO, R2, AWS S3) to browse and manage buckets." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                    <Button x:Name="EmptyAddProfileButton" Content="+ Add S3 Profile" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddProfileClick" />
+                </StackPanel>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsRepeater x:Name="ObjectsRepeater">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="6" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="t:S3ObjectItem">
+                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,7" DoubleTapped="OnObjectDoubleTapped" Tag="{x:Bind}">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="24" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="100" />
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="15" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind DisplayName}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{x:Bind SizeDisplay}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="3" Text="{x:Bind ModifiedDisplay}" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <Button Content="Open / Preview" Padding="8,3" FontSize="11" Click="OnPreviewObjectClick" Tag="{x:Bind}" />
+                                            <Button Content="Download" Padding="8,3" FontSize="11" Click="OnDownloadObjectClick" Tag="{x:Bind}" />
+                                            <Button Content="Presign (1h)" Padding="8,3" FontSize="11" Click="OnPresignObjectClick" Tag="{x:Bind}" />
+                                            <Button Content="Delete" Padding="8,3" FontSize="11" Click="OnDeleteObjectClick" Tag="{x:Bind}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

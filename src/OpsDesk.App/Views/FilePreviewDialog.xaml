@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="OpsDesk.App.Views.FilePreviewDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:t="using:OpsDesk.Core.Transfers"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    PrimaryButtonClick="OnPrimaryButtonClick">
+
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">1040</x:Double>
+
+        <DataTemplate x:Key="WrappedLineTemplate" x:DataType="t:PreviewDisplayLine">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="48" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Text="{x:Bind LineLabel}"
+                    FontFamily="Consolas"
+                    FontSize="11.5"
+                    HorizontalTextAlignment="Right"
+                    VerticalAlignment="Top"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    IsTextSelectionEnabled="False" />
+                <TextBlock
+                    Grid.Column="1"
+                    Text="{x:Bind Text}"
+                    FontFamily="Consolas"
+                    FontSize="12"
+                    TextWrapping="Wrap"
+                    IsTextSelectionEnabled="True" />
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="NoWrapLineTemplate" x:DataType="t:PreviewDisplayLine">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="48" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Text="{x:Bind LineLabel}"
+                    FontFamily="Consolas"
+                    FontSize="11.5"
+                    HorizontalTextAlignment="Right"
+                    VerticalAlignment="Top"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    IsTextSelectionEnabled="False" />
+                <TextBlock
+                    Grid.Column="1"
+                    Text="{x:Bind Text}"
+                    FontFamily="Consolas"
+                    FontSize="12"
+                    TextWrapping="NoWrap"
+                    IsTextSelectionEnabled="True" />
+            </Grid>
+        </DataTemplate>
+    </ContentDialog.Resources>
+
+    <Grid RowSpacing="8" MinWidth="680" MaxWidth="940">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="430" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock
+                    x:Name="MetaText"
+                    FontSize="12"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+                <Border
+                    x:Name="BadgeBorder"
+                    Style="{StaticResource PillBorderStyle}"
+                    Visibility="Collapsed"
+                    VerticalAlignment="Center">
+                    <TextBlock x:Name="BadgeText" FontSize="11" FontWeight="SemiBold" />
+                </Border>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBox
+                    x:Name="SearchBox"
+                    Width="170"
+                    PlaceholderText="Filter lines…"
+                    TextChanged="OnSearchChanged" />
+                <ToggleButton
+                    x:Name="WrapToggle"
+                    Content="Wrap"
+                    IsChecked="True"
+                    Checked="OnWrapChanged"
+                    Unchecked="OnWrapChanged" />
+                <Button
+                    x:Name="FormatJsonBtn"
+                    Content="Pretty JSON"
+                    Visibility="Collapsed"
+                    Click="OnFormatJsonClick" />
+                <Button
+                    x:Name="CopyBtn"
+                    Content="Copy all"
+                    Click="OnCopyClick" />
+                <Button
+                    x:Name="ModeToggleBtn"
+                    Content="Edit text"
+                    Visibility="Collapsed"
+                    Click="OnModeToggleClick" />
+            </StackPanel>
+        </Grid>
+
+        <Border
+            Grid.Row="1"
+            Background="{ThemeResource LayerFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="6">
+            <Grid>
+                <ListView
+                    x:Name="LinesList"
+                    SelectionMode="None"
+                    IsItemClickEnabled="False"
+                    Padding="6,6,6,6"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                    ScrollViewer.HorizontalScrollMode="Auto"
+                    ItemTemplate="{StaticResource WrappedLineTemplate}">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="Padding" Value="4,1,8,1" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                </ListView>
+
+                <TextBox
+                    x:Name="EditorBox"
+                    Visibility="Collapsed"
+                    AcceptsReturn="True"
+                    FontFamily="Consolas"
+                    FontSize="12"
+                    BorderThickness="0"
+                    TextWrapping="Wrap"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+
+                <TextBox
+                    x:Name="DiffBox"
+                    Visibility="Collapsed"
+                    IsReadOnly="True"
+                    AcceptsReturn="True"
+                    FontFamily="Consolas"
+                    FontSize="12"
+                    BorderThickness="0"
+                    TextWrapping="NoWrap"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+
+                <StackPanel
+                    x:Name="StateBanner"
+                    Visibility="Collapsed"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="8"
+                    Padding="24">
+                    <FontIcon x:Name="StateIcon" Glyph="&#xE8A5;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock
+                        x:Name="StateText"
+                        FontSize="13"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextAlignment="Center"
+                        TextWrapping="Wrap"
+                        MaxWidth="520" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <TextBlock
+            x:Name="FooterText"
+            Grid.Row="2"
+            FontSize="12"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            TextTrimming="CharacterEllipsis" />
+    </Grid>
+</ContentDialog>

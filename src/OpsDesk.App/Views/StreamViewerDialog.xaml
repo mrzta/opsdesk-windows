@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="OpsDesk.App.Views.StreamViewerDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    PrimaryButtonText="Pause"
+    SecondaryButtonText="Copy"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    PrimaryButtonClick="OnPauseClick"
+    SecondaryButtonClick="OnCopyClick"
+    CloseButtonClick="OnCloseClick">
+
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">1100</x:Double>
+    </ContentDialog.Resources>
+
+    <Grid RowSpacing="10" MinWidth="700" MaxHeight="600">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ProgressRing x:Name="BusyRing" Width="18" Height="18" IsActive="True" />
+            <TextBlock x:Name="StatusText" Grid.Column="1" Text="Connecting…" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+            <TextBox x:Name="FilterBox" Grid.Column="2" PlaceholderText="Filter lines…" TextChanged="OnFilterChanged" />
+            <Button Grid.Column="3" Content="Clear" Click="OnClearClick" />
+            <Border x:Name="ExitBadge" Grid.Column="4" CornerRadius="4" Padding="8,2" Visibility="Collapsed" VerticalAlignment="Center">
+                <TextBlock x:Name="ExitBadgeText" FontSize="11" FontWeight="SemiBold" />
+            </Border>
+        </Grid>
+
+        <ProgressBar x:Name="BusyBar" Grid.Row="1" IsIndeterminate="True" />
+
+        <TextBox
+            x:Name="OutputBox"
+            Grid.Row="2"
+            IsReadOnly="True"
+            AcceptsReturn="True"
+            TextWrapping="NoWrap"
+            FontFamily="Consolas"
+            FontSize="12"
+            MinHeight="380"
+            MaxHeight="500"
+            ScrollViewer.VerticalScrollBarVisibility="Auto"
+            ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+    </Grid>
+</ContentDialog>

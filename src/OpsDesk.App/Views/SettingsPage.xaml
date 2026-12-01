@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="16" Padding="24,16,24,24" MaxWidth="780" HorizontalAlignment="Left">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Configure polling cadence, appearance, and local storage" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Real-Time Telemetry Stream" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Stream tick interval (seconds)" FontWeight="SemiBold" />
+                            <TextBlock Text="How frequently persistent SSH streams push live CPU, RAM, load, and network throughput frames (1s = real-time)." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <NumberBox
+                            Grid.Column="1"
+                            Minimum="1"
+                            Maximum="60"
+                            SmallChange="1"
+                            SpinButtonPlacementMode="Inline"
+                            Value="{x:Bind ViewModel.PollIntervalSeconds, Mode=TwoWay}"
+                            VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Appearance" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Application theme" FontWeight="SemiBold" />
+                            <TextBlock Text="Switch between Windows default, dark, or light theme." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnThemeChanged">
+                            <ComboBoxItem Content="System Default" Tag="Default" />
+                            <ComboBoxItem Content="Dark" Tag="Dark" />
+                            <ComboBoxItem Content="Light" Tag="Light" />
+                        </ComboBox>
+                    </Grid>
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Reduce effects" FontWeight="SemiBold" />
+                            <TextBlock Text="Solid backgrounds instead of the translucent Windows material. Always on when Windows transparency effects or high contrast say so." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="ReduceEffectsToggle" Grid.Column="1" OnContent="On" OffContent="Off" AutomationProperties.Name="Reduce effects" Toggled="OnReduceEffectsToggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Notifications" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <ContentControl x:Name="NotificationsHost" HorizontalContentAlignment="Stretch" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Storage &amp; Security" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="Host inventory file (passwords and key passphrases are encrypted per Windows user via DPAPI):" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Text="{x:Bind ViewModel.StoragePath}" IsReadOnly="True" />
+                        <Button Grid.Column="1" Content="Open Folder" Click="OnOpenFolderClick" />
+                    </Grid>
+                    <TextBlock x:Name="EncryptionStatus" FontSize="12" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Export encrypted backup…" Click="OnExportBackupClick" />
+                        <Button Content="Import backup…" Click="OnImportBackupClick" />
+                    </StackPanel>
+                    <TextBlock x:Name="BackupStatus" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Security" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="OpsDesk remembers each server's SSH host key the first time you connect. If it later changes, you are asked whether to trust the new key; declining refuses the connection. This protects against man-in-the-middle attacks." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <CheckBox x:Name="HostKeyCheck" Content="Verify SSH host keys (recommended)" Click="OnHostKeyCheckClick" />
+                    <Button Content="Forget pinned host keys" Click="OnForgetHostKeysClick" />
+                    <TextBlock x:Name="HostKeyStatus" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="OneDrive settings sync" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <ContentControl x:Name="OneDriveHost" HorizontalContentAlignment="Stretch" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Google Drive settings sync" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <ContentControl x:Name="GoogleDriveHost" HorizontalContentAlignment="Stretch" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Data retention" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <ContentControl x:Name="RetentionHost" HorizontalContentAlignment="Stretch" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Logging" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="OpsDesk always writes a daily log file. It can also write to the Windows Event Log (Application log, source “OpsDesk”). Credentials are masked in both." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <ComboBox x:Name="EventLogCombo" Header="Windows Event Log" HorizontalAlignment="Stretch" SelectionChanged="OnLogSettingChanged">
+                        <ComboBoxItem Content="Off" Tag="Off" />
+                        <ComboBoxItem Content="Errors only" Tag="ErrorsOnly" />
+                        <ComboBoxItem Content="Warnings and errors (recommended)" Tag="WarningsAndErrors" />
+                        <ComboBoxItem Content="Everything (actions, alerts, lifecycle)" Tag="Everything" />
+                    </ComboBox>
+                    <CheckBox x:Name="FileLogCheck" Content="Write daily log files (kept 14 days)" Click="OnLogSettingChanged" />
+                    <TextBlock x:Name="LogStatus" FontSize="12" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="RegisterButton" Content="Register Event Log source (admin)" Click="OnRegisterSourceClick" />
+                        <Button Content="Open Event Viewer" Click="OnOpenEventViewerClick" />
+                        <Button Content="Open log folder" Click="OnOpenLogFolderClick" />
+                        <Button Content="Send test event" Click="OnTestEventClick" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="About OpsDesk" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Name="VersionText" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Text="A free Windows console for running your own Linux servers over SSH. Your hosts, settings and secrets stay on this PC; OpsDesk has no telemetry and only connects to the servers and services you set up." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="UpdateButton" Content="Check for updates" Click="OnCheckUpdateClick" />
+                        <Button x:Name="InstallUpdateButton" Content="Install update (SHA-256 verified)" Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="OnInstallUpdateClick" />
+                        <Button x:Name="CancelUpdateButton" Content="Cancel download" Visibility="Collapsed" Click="OnCancelUpdateClick" />
+                        <Button x:Name="ReleaseButton" Content="Open release page" Visibility="Collapsed" Click="OnOpenReleaseClick" />
+                        <Button Content="Project page" Click="OnOpenProjectClick" />
+                    </StackPanel>
+                    <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Visibility="Collapsed" />
+                    <TextBlock x:Name="UpdateStatus" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

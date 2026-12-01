@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.CertificatesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Page.Resources>
+        <x:Double x:Key="PivotHeaderItemFontSize">14</x:Double>
+        <Style TargetType="PivotHeaderItem">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <DataTemplate x:Key="DnsRecordTemplate">
+            <Grid ColumnSpacing="8" Padding="2,5" MinHeight="36">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" MinWidth="140" />
+                    <ColumnDefinition Width="34" />
+                    <ColumnDefinition Width="48" />
+                    <ColumnDefinition Width="100" />
+                    <ColumnDefinition Width="30" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Type}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding Fqdn}" />
+                <Grid Grid.Column="2" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Content}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="{Binding MaxLines}" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding FullContent}" />
+                    <HyperlinkButton Grid.Column="1" Content="{Binding HostChip}" Visibility="{Binding HostVisibility}" Padding="4,0" FontSize="11" Click="OnRecordHostClick" />
+                    <ToggleButton Grid.Column="2" Content="{Binding ExpandGlyph}" IsChecked="{Binding Expanded, Mode=TwoWay}" Visibility="{Binding ExpandVisibility}" FontSize="10" Padding="4,0" MinWidth="18" MinHeight="18" AutomationProperties.Name="Expand long value" ToolTipService.ToolTip="Expand or collapse the full value" />
+                </Grid>
+                <TextBlock Grid.Column="3" Text="{Binding Proxy}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="4" Text="{Binding Ttl}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="5" Text="{Binding Notes}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding Notes}" />
+                <Button Grid.Column="6" Content="⋯" FontSize="12" Padding="2" MinWidth="24" MinHeight="24" Click="OnRecordMenuClick" AutomationProperties.Name="Record actions" />
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24,16,24,24" Spacing="16" MaxWidth="1100">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Certificates &amp; DNS" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="Host for resolver checks" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
+                <Button Grid.Column="2" Content="Add domain…" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnAddClick" />
+                <Button Grid.Column="3" Content="Check all" VerticalAlignment="Center" Click="OnCheckAllClick" />
+                <Button Grid.Column="4" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="StatusBar" IsOpen="False" IsClosable="True" />
+
+            <Pivot x:Name="PageTabs" FontSize="14" SelectionChanged="OnTabChanged">
+                <PivotItem Header="Certificates" Tag="Certificates" AutomationProperties.Name="Certificates">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <TextBlock Text="TLS CERTIFICATES" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="CertPanel" Spacing="8" />
+                    </StackPanel>
+                </PivotItem>
+
+                <PivotItem Header="DNS zones" Tag="DNS zones" AutomationProperties.Name="DNS zones">
+                    <Grid x:Name="DnsZonesRoot" Margin="0,8,0,0" MinHeight="720" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="260" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="10">
+                            <Grid RowSpacing="8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="ZONES" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center" />
+                                    <Button x:Name="ManageProvidersButton" Grid.Column="1" Content="Manage providers" FontSize="11" Padding="7,2" Click="OnManageProvidersClick" />
+                                </Grid>
+                                <TextBox x:Name="ZoneFilterBox" Grid.Row="1" PlaceholderText="Filter zones" TextChanged="OnZoneFilterChanged" />
+                                <ListView x:Name="ZoneList" Grid.Row="2" SelectionMode="Single" IsItemClickEnabled="False" SelectionChanged="OnZoneSelected" />
+                                <Button x:Name="ConnectProviderButton" Grid.Row="3" Content="+ Connect provider" HorizontalAlignment="Stretch" Click="OnConnectProviderClick" />
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Column="1">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="ZoneDetailPanel" Spacing="10" />
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+                </PivotItem>
+
+                <PivotItem Header="Posture &amp; audit" Tag="Posture &amp; audit" AutomationProperties.Name="Posture &amp; audit">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <TextBlock Text="DOMAIN &amp; EMAIL POSTURE" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="PosturePanel" Spacing="8" />
+                    </StackPanel>
+                </PivotItem>
+
+                <PivotItem Header="Propagation" Tag="Propagation" AutomationProperties.Name="Propagation">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <TextBlock Text="MULTI-RESOLVER PROPAGATION" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="ResolverMatrixPanel" Spacing="8" />
+                    </StackPanel>
+                </PivotItem>
+
+                <PivotItem Header="Resolvers &amp; ACME" Tag="Resolvers &amp; ACME" AutomationProperties.Name="Resolvers &amp; ACME">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <TextBlock Text="LAN RESOLVERS" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="DnsResolverPanel" Spacing="8" />
+                        <TextBlock Text="ACME RENEWAL" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="AcmePanel" Spacing="8" />
+                        <TextBlock Text="WAN / DDNS" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="DdnsPanel" Spacing="8" />
+                    </StackPanel>
+                </PivotItem>
+            </Pivot>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

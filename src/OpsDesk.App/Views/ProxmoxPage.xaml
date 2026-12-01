@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.ProxmoxPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24,16,24,24" Spacing="16">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Proxmox" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="No hosts yet" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
+                <Button Grid.Column="2" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <StackPanel x:Name="NodesPanel" Spacing="8" />
+
+            <TextBlock x:Name="GuestsLabel" Text="VIRTUAL MACHINES &amp; CONTAINERS" Style="{StaticResource SectionLabelStyle}" Visibility="Collapsed" />
+            <StackPanel x:Name="GuestsPanel" Spacing="8" />
+
+            <TextBlock x:Name="StorageLabel" Text="STORAGE" Style="{StaticResource SectionLabelStyle}" Visibility="Collapsed" />
+            <StackPanel x:Name="StoragePanel" Spacing="8" />
+
+            <TextBlock x:Name="TasksLabel" Text="RECENT TASKS" Style="{StaticResource SectionLabelStyle}" Visibility="Collapsed" />
+            <StackPanel x:Name="TasksPanel" Spacing="4" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Identity values below MUST match Partner Center > Product identity (Package/Identity/Name, Publisher, PublisherDisplayName).
+     Run scripts/Set-StoreIdentity.ps1 to update them. The Store re-signs the package, so no certificate is needed. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5" xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10" xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" IgnorableNamespaces="uap uap5 com desktop rescap">
+  <Identity Name="ZeshanTariq.OpsDesk" Publisher="CN=2D1C4C43-47D2-4416-8A18-F8B62096712E" Version="2.1.28.0" />
+  <Properties>
+    <DisplayName>OpsDesk</DisplayName>
+    <PublisherDisplayName>Zeshan Tariq</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.26100.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-GB" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="OpsDesk.exe" EntryPoint="$targetentrypoint$">
+      <uap:VisualElements DisplayName="OpsDesk" Description="Operate your Linux servers over SSH: dashboard, Docker, systemd, backups, certificates, monitoring and alerts." BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap5:Extension Category="windows.startupTask" Executable="OpsDesk.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="OpsDeskStartup" Enabled="false" DisplayName="OpsDesk" />
+        </uap5:Extension>
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="97DB5F26-B989-4BA3-A61C-1E9C8DB2E9E7" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="OpsDesk.exe" Arguments="----AppNotificationActivated:" DisplayName="OpsDesk notification activator">
+              <com:Class Id="97DB5F26-B989-4BA3-A61C-1E9C8DB2E9E7" DisplayName="OpsDesk notification activator" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <Capability Name="privateNetworkClientServer" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

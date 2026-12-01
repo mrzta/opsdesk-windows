@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.MailPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24,16,24,24" Spacing="16" MaxWidth="1100">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Email Server" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="No hosts yet" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
+                <ComboBox x:Name="BackendCombo" Grid.Column="2" Width="200" PlaceholderText="Backend" VerticalAlignment="Center" SelectionChanged="OnBackendChanged" Visibility="Collapsed" />
+                <Button Grid.Column="3" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+            <StackPanel x:Name="NoHostBanner" Spacing="8" Visibility="Collapsed" />
+            <StackPanel x:Name="NoStackBanner" Spacing="8" Visibility="Collapsed" />
+
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+
+            <Pivot x:Name="MailPivot">
+                <PivotItem Header="Domains">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="AddDomainButton" Content="+ Add domain" Click="OnAddDomainClick" />
+                        </StackPanel>
+                        <StackPanel x:Name="DomainPanel" Spacing="6" />
+                    </StackPanel>
+                </PivotItem>
+                <PivotItem Header="Mailboxes">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="MailboxSearch" PlaceholderText="Search mailboxes…" TextChanged="OnMailboxFilterChanged" />
+                            <ComboBox x:Name="DomainFilter" Grid.Column="1" Width="200" PlaceholderText="All domains" SelectionChanged="OnMailboxFilterChanged" />
+                            <Button x:Name="AddMailboxButton" Grid.Column="2" Content="+ Add Email" Click="OnAddMailboxClick" />
+                        </Grid>
+                        <StackPanel x:Name="MailboxPanel" Spacing="6" />
+                    </StackPanel>
+                </PivotItem>
+                <PivotItem Header="Aliases &amp; Forwarders">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="AddAliasButton" Content="+ Add Alias" Click="OnAddAliasClick" />
+                        </StackPanel>
+                        <StackPanel x:Name="AliasPanel" Spacing="6" />
+                    </StackPanel>
+                </PivotItem>
+                <PivotItem Header="Queue &amp; Logs">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <StackPanel x:Name="ServiceChips" Orientation="Horizontal" Spacing="8" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="FlushQueueButton" Content="Flush queue" Click="OnFlushQueueClick" />
+                            <Button x:Name="ViewLogsButton" Content="View mail logs" Click="OnViewLogsClick" />
+                        </StackPanel>
+                        <StackPanel x:Name="QueuePanel" Spacing="6" />
+                    </StackPanel>
+                </PivotItem>
+                <PivotItem Header="Email Auth">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="AuthDomainCombo" PlaceholderText="example.com" IsEditable="True" />
+                            <Button Grid.Column="1" Content="Verify live DNS" Click="OnVerifyDnsClick" />
+                        </Grid>
+                        <StackPanel x:Name="DnsScorePanel" Spacing="6" />
+                        <TextBlock Text="DMARC BUILDER" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="DmarcPanel" Spacing="8" />
+                        <TextBlock Text="SPF BUILDER" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="SpfPanel" Spacing="8" />
+                        <TextBlock Text="DKIM" Style="{StaticResource SectionLabelStyle}" />
+                        <StackPanel x:Name="DkimPanel" Spacing="8" />
+                    </StackPanel>
+                </PivotItem>
+            </Pivot>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

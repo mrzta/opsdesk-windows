@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.DockerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24,16,24,24" Spacing="16">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Docker" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="No hosts yet" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
+                <ToggleButton x:Name="LiveToggle" Grid.Column="2" Content="Live (10 s)" VerticalAlignment="Center" Checked="OnLiveChanged" Unchecked="OnLiveChanged" />
+                <Button Grid.Column="3" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+
+            <TextBlock Text="DISK USAGE" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="UsagePanel" Spacing="6" />
+
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="CONTAINERS (LIVE CPU / MEMORY)" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="Check image updates" Click="OnCheckUpdatesClick" />
+            </Grid>
+            <StackPanel x:Name="StatsPanel" Spacing="6" />
+
+            <StackPanel x:Name="CrashSection" Spacing="6" Visibility="Collapsed">
+                <TextBlock Text="STOPPED / CRASHED CONTAINERS" Style="{StaticResource SectionLabelStyle}" />
+                <StackPanel x:Name="CrashPanel" Spacing="6" />
+            </StackPanel>
+
+            <TextBlock Text="COMPOSE PROJECTS" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="ComposePanel" Spacing="6" />
+
+            <TextBlock Text="VOLUMES" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="VolumePanel" Spacing="2" />
+
+            <StackPanel x:Name="NetworkSection" Spacing="6" Visibility="Collapsed">
+                <TextBlock Text="NETWORKS &amp; ADDRESS CLASHES" Style="{StaticResource SectionLabelStyle}" />
+                <StackPanel x:Name="NetworkPanel" Spacing="4" />
+            </StackPanel>
+
+            <TextBlock Text="IMAGES" Style="{StaticResource SectionLabelStyle}" />
+            <StackPanel x:Name="ImagePanel" Spacing="2" />
+
+            <StackPanel x:Name="RegistrySection" Spacing="6" Visibility="Collapsed">
+                <TextBlock Text="REGISTRY LOGINS (HOSTNAMES ONLY)" Style="{StaticResource SectionLabelStyle}" />
+                <StackPanel x:Name="RegistryPanel" Spacing="4" />
+            </StackPanel>
+
+            <StackPanel x:Name="PodmanSection" Spacing="6" Visibility="Collapsed">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="PODMAN &amp; QUADLET" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="New Quadlet…" Click="OnNewQuadletClick" />
+                </Grid>
+                <StackPanel x:Name="PodmanPanel" Spacing="4" />
+            </StackPanel>
+
+            <TextBlock Text="CLEANUP" Style="{StaticResource SectionLabelStyle}" />
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Every cleanup shows the exact command and asks first." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Dangling images" Tag="DanglingImages" Click="OnPruneClick" />
+                            <Button Content="Stopped containers" Tag="StoppedContainers" Click="OnPruneClick" />
+                            <Button Content="Build cache" Tag="BuildCache" Click="OnPruneClick" />
+                            <Button Content="Unused volumes…" Tag="UnusedVolumes" Click="OnPruneClick" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

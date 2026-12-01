@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.SecurityPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Padding="24,16,24,16" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="2">
+                <TextBlock Text="Security" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock x:Name="LastScanText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                    <ComboBox x:Name="ScopeCombo" Width="190" AutomationProperties.Name="Scope: all hosts or one host" SelectionChanged="OnScopeChanged" />
+                    <Button x:Name="ScanButton" Content="Scan all" Style="{StaticResource AccentButtonStyle}" Click="OnScanAllClick" ToolTipService.ToolTip="Run the read-only security scan" />
+                    <ProgressRing x:Name="Busy" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <StackPanel x:Name="BannerPanel" Grid.Row="1" Spacing="6" Visibility="Collapsed" />
+
+        <Grid x:Name="StripGrid" Grid.Row="2" ColumnSpacing="8" />
+
+        <SelectorBar x:Name="Tabs" Grid.Row="3" SelectionChanged="OnTabChanged">
+            <SelectorBarItem Text="Overview" Tag="overview" IsSelected="True" />
+            <SelectorBarItem Text="Findings" Tag="findings" />
+            <SelectorBarItem Text="Intrusion prevention" Tag="prevention" />
+            <SelectorBarItem Text="Exposure" Tag="exposure" />
+            <SelectorBarItem Text="Access" Tag="access" />
+            <SelectorBarItem Text="Credentials" Tag="credentials" />
+        </SelectorBar>
+
+        <Grid Grid.Row="4" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="SideColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+
+            <ScrollViewer x:Name="TabScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto">
+                <StackPanel x:Name="TabBody" Spacing="12" />
+            </ScrollViewer>
+
+            <Border x:Name="SidePanel" Grid.Column="1" Style="{StaticResource CardBorderStyle}" Width="440" Visibility="Collapsed">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="SideTitle" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="1" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" AutomationProperties.Name="Close panel" Click="OnCloseSide" />
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="SideBody" Spacing="8" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>
