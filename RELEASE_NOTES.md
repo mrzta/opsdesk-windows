@@ -1,4 +1,8 @@
-### What's new (unreleased)
+### What's new (v2.2.0)
+
+- OpsDesk has a new home: this repository. In-app update checks now use its release feed, and releases are published only from version tags
+- Install with Windows Package Manager: `winget install OpsDesk.OpsDesk` (once the manifest is accepted into winget-pkgs)
+- Unused code and tests removed (no user-visible change)
 
 - Security page redesigned: Overview with per-host grades and passed checks, Findings with accept-risk, Intrusion prevention (local attacks in full, community blocklist as count plus IP lookup), Exposure, Access and Credentials tabs. Pausing enforcement needs a typed host name and auto-resumes.
 
