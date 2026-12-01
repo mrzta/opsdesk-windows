@@ -303,8 +303,8 @@
       },
       {
         "Type": "bind",
-        "Source": "/srv/stacks/website/ztariq/www",
-        "Destination": "/srv/ztariq",
+        "Source": "/srv/stacks/website/site/www",
+        "Destination": "/srv/site",
         "RW": false
       },
       {
