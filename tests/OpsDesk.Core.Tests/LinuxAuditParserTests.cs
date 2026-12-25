@@ -84,7 +84,8 @@ public sealed class LinuxAuditParserTests
             545620 root 106 1.2 restic
             """;
 
-        HostAuditSnapshot audit = LinuxAuditParser.Parse(Guid.NewGuid(), sample, 850);
+        // Seen on the day of the sample: its backup would otherwise be too old a week later.
+        HostAuditSnapshot audit = LinuxAuditParser.Parse(Guid.NewGuid(), sample, 850) with { CollectedAtUtc = new(2026, 11, 25, 16, 0, 0, TimeSpan.Zero) };
 
         Assert.True(audit.Success);
         Assert.Equal("Supermicro", audit.HardwareVendor);

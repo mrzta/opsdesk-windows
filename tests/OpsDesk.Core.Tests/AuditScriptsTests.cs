@@ -16,9 +16,9 @@ public class AuditScriptsTests
     {
         string[] candidates =
         [
-            "bash",
             @"C:\Program Files\Git\bin\bash.exe",
             @"C:\Program Files\Git\usr\bin\bash.exe",
+            "bash", // after Git's: on Windows this can be the Linux subsystem, which knows no C:\ paths
             "/bin/bash"
         ];
         foreach (string c in candidates)
