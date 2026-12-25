@@ -1,0 +1,24 @@
+name: Hand a finished release to GitHub
+
+# release.yml does this by itself. To repeat it for a release that is already there: push the tag handover-vX.Y.Z.
+on:
+  push:
+    tags: ['handover-v*']
+
+jobs:
+  hand-over:
+    runs-on: hurricane
+    container:
+      image: docker.gitea.com/runner-images:ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: sh scripts/hand-over.sh "${TAG#handover-}"
