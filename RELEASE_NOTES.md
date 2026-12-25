@@ -1,3 +1,8 @@
+### What's new (v2.2.2)
+
+- **Updates now come from GitHub:** *Settings > Check for updates* looks at github.com/mrzta/opsdesk, where every new version can be downloaded without an account.
+- **One file to install:** download the setup file there and run it.
+
 ### What's new (v2.2.0)
 
 - **Security page redesigned:** per-host grades and passed checks, findings you can accept as a risk, intrusion prevention (local attacks in full, community blocklist as a count with IP lookup), and Exposure, Access and Credentials tabs. Pausing enforcement asks you to type the host name and resumes on its own.

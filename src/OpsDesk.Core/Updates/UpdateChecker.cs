@@ -36,8 +36,11 @@ public static class ProjectInfo
     public const string ScoopPackageName = "opsdesk";
     public const string ChocolateyPackageId = "opsdesk";
     public const string InnoProductCode = "{8F6C8C4E-5B91-4B3C-9B83-2A6D7D4E91A2}_is1";
-    public const string RepositoryUrl = "https://git.dev-ops.uk/zeshan/OpsDesk"; // allowlist: public project home
-    public const string LatestReleaseApi = "https://git.dev-ops.uk/api/v1/repos/zeshan/OpsDesk/releases/latest"; // allowlist: public update feed
+    public const string RepositoryUrl = "https://github.com/mrzta/opsdesk"; // allowlist: public project home
+    public const string LatestReleaseApi = "https://api.github.com/repos/mrzta/opsdesk/releases?per_page=50"; // allowlist: public update feed
+
+    /// <summary>The release page is shared with OpsDesk VPN; only tags that start with this are this app.</summary>
+    public const string ReleaseTagPrefix = "opsdesk-windows-v";
 
     /// <summary>
     /// Base64 SubjectPublicKeyInfo of the ECDSA P-256 key that signs <c>SHA256SUMS.txt</c> (asset <c>SHA256SUMS.txt.sig</c>).
@@ -63,10 +66,29 @@ public static class UpdateChecker
     {
         using JsonDocument doc = JsonDocument.Parse(json);
         JsonElement root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object) return null;
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            // A list of releases: the highest finished version of this app, whatever the order.
+            ReleaseInfo? best = null;
+            foreach (JsonElement r in root.EnumerateArray())
+            {
+                if (r.ValueKind != JsonValueKind.Object ||
+                    !Str(r, "tag_name").StartsWith(ProjectInfo.ReleaseTagPrefix, StringComparison.Ordinal)) continue;
+                ReleaseInfo? info = ParseRelease(r, architecture);
+                if (info is not null && (best is null || IsNewer(best.Version, info.Version))) best = info;
+            }
+            return best;
+        }
+        return root.ValueKind == JsonValueKind.Object ? ParseRelease(root, architecture) : null;
+    }
+
+    private static ReleaseInfo? ParseRelease(JsonElement root, Architecture architecture)
+    {
         if (Bool(root, "draft") || Bool(root, "prerelease")) return null;
 
         string tag = Str(root, "tag_name");
+        if (tag.StartsWith(ProjectInfo.ReleaseTagPrefix, StringComparison.Ordinal))
+            tag = tag[(ProjectInfo.ReleaseTagPrefix.Length - 1)..];
         if (!TryParseVersion(tag, out Version? v)) return null;
 
         string? installer = null, installerName = null, exe = null, exeName = null, checksums = null;
@@ -469,10 +491,17 @@ public static class UpdateChecker
         return SHA256.HashData(fs);
     }
 
+    /// <summary>Where github.com sends the download of a release file.</summary>
+    private static bool IsGitHubFileStore(string host) =>
+        host.Equals("release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Fails closed when a redirect landed on a non-HTTPS or non-allowed origin.</summary>
     private static void EnsureFinalOrigin(HttpResponseMessage resp, Uri requested, string originUrl)
     {
         Uri final = resp.RequestMessage?.RequestUri ?? requested;
+        if (final.Scheme == Uri.UriSchemeHttps && final.IsDefaultPort && IsGitHubFileStore(final.Host) &&
+            string.Equals(requested.Host, "github.com", StringComparison.OrdinalIgnoreCase)) return;
         if (final.Scheme != Uri.UriSchemeHttps || !IsAllowedDownloadOrigin(final.AbsoluteUri, originUrl))
             throw new InvalidDataException("Update request was redirected to a disallowed origin.");
     }

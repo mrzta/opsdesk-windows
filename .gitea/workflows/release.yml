@@ -509,3 +509,40 @@ jobs:
           }
 
           Write-Host "Release published successfully: $($release.html_url)"
+
+      # The public copy: the one-file installer and its checksum, readable without an account. GitHub's job "downloads"
+      # in mrzta/opsdesk takes it from there and makes the release opsdesk-windows-vX.Y.Z.
+      - name: Hand the installer to GitHub
+        if: ${{ success() && steps.meta.outputs.publish == 'true' && !contains(steps.meta.outputs.tag, '-') }}
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          OWNER: ${{ github.repository_owner }}
+          TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-Item (Join-Path $PWD "artifacts\dist\OpsDesk-$($env:TAG)-win-x64-setup.exe")
+          $utf8 = [System.Text.UTF8Encoding]::new($false)
+          $out = Join-Path $PWD 'artifacts\public'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText("$out\SHA256SUMS.txt", "$hash  $($setup.Name)`n", $utf8)
+          $notes = ''
+          $m = [regex]::Match((Get-Content 'RELEASE_NOTES.md' -Raw -Encoding UTF8), "(?ms)^### What's new \($([regex]::Escape($env:TAG))\)\s*$.*?(?=^### |\z)")
+          if ($m.Success) { $notes = $m.Value.Trim() }
+          [System.IO.File]::WriteAllText("$out\NOTES.md", "$notes`n", $utf8)
+          [System.IO.File]::WriteAllText("$out\VERSION", "$($env:VERSION)`n", $utf8)
+          $base = "$($env:SERVER_URL)/api/packages/$($env:OWNER)/generic/opsdesk-windows"
+          $headers = @{ Authorization = "token $($env:TOKEN)" }
+          $ProgressPreference = 'SilentlyContinue'
+          function Put($file, $url) {
+            # A second run of the same version replaces its files.
+            try { Invoke-WebRequest -UseBasicParsing -Method Delete -Uri $url -Headers $headers | Out-Null } catch { }
+            Invoke-WebRequest -UseBasicParsing -Method Put -Uri $url -Headers $headers -InFile $file -ContentType 'application/octet-stream' | Out-Null
+          }
+          Put $setup.FullName "$base/$($env:VERSION)/$($setup.Name)"
+          Put "$out\SHA256SUMS.txt" "$base/$($env:VERSION)/SHA256SUMS.txt"
+          Put "$out\NOTES.md" "$base/$($env:VERSION)/NOTES.md"
+          Put "$out\VERSION" "$base/latest/VERSION" # last: only a complete version is ever announced
+          Write-Host "Handed over $($setup.Name) $hash"

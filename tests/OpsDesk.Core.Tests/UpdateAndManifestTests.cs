@@ -37,6 +37,49 @@ public class UpdateAndManifestTests
     }
 
     [Fact]
+    public void ParseLatest_picks_the_highest_finished_version_of_this_app_from_a_shared_list()
+    {
+        static string Row(string tag, string more = "") => $$"""
+            { "tag_name": "{{tag}}", "html_url": "https://github.com/o/r/releases/tag/{{tag}}", {{more}} "assets": [
+              { "name": "OpsDesk-x-win-x64-setup.exe", "browser_download_url": "https://github.com/o/r/releases/download/{{tag}}/OpsDesk-x-win-x64-setup.exe" },
+              { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/o/r/releases/download/{{tag}}/SHA256SUMS.txt" } ] }
+            """;
+        string json = "[" + string.Join(",", Row("desktop-v9.0.0"), Row("opsdesk-windows-v2.2.9"), Row("opsdesk-windows-v2.10.0"),
+            Row("opsdesk-windows-v3.0.0", "\"draft\": true,"), Row("opsdesk-windows-v3.0.0-rc1"), Row("android-v9.0.0")) + "]";
+
+        ReleaseInfo? r = UpdateChecker.ParseLatest(json, System.Runtime.InteropServices.Architecture.X64);
+
+        Assert.NotNull(r);
+        Assert.Equal(new Version(2, 10, 0), r!.Version);
+        Assert.Equal("v2.10.0", r.Tag);
+        Assert.EndsWith("/opsdesk-windows-v2.10.0/OpsDesk-x-win-x64-setup.exe", r.InstallerUrl);
+        Assert.Null(UpdateChecker.ParseLatest("[]"));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/o/r/f.exe", "https://release-assets.githubusercontent.com/x", true)]
+    [InlineData("https://github.com/o/r/f.exe", "https://evil.example/x", false)]
+    [InlineData("https://github.com/o/r/f.exe", "https://release-assets.githubusercontent.com.evil.example/x", false)]
+    [InlineData("https://example.com/f.exe", "https://release-assets.githubusercontent.com/x", false)]
+    public async Task FetchChecksums_follows_github_only_to_its_own_file_store(string asked, string landed, bool ok)
+    {
+        using var http = new HttpClient(new LandsOn(landed));
+        Task<IReadOnlyDictionary<string, string>> get = UpdateChecker.FetchChecksumsAsync(http, asked, TestContext.Current.CancellationToken);
+        if (ok) Assert.Single(await get);
+        else await Assert.ThrowsAsync<InvalidDataException>(() => get);
+    }
+
+    private sealed class LandsOn(string url) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage
+            {
+                Content = new StringContent(new string('a', 64) + "  f.exe\n"),
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, url),
+            });
+    }
+
+    [Fact]
     public void ParseChecksums_handles_standard_and_binary_prefixes_and_ignores_invalid_lines()
     {
         string h1 = new('A', 64);
