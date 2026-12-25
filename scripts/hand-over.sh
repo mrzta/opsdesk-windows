@@ -1,6 +1,6 @@
 #!/bin/sh
 # hand-over.sh vX.Y.Z: put the installer of a finished release where everyone can read it:
-# https://opsdesk.tools/files/opsdesk-windows/, a volume of the website on the same machine as this job.
+# https://opsdesk.tools/files/opsdesk-windows/, which the website's machine fetches from the volume filled here.
 # GitHub's job "downloads" in mrzta/opsdesk makes the release opsdesk-windows-vX.Y.Z from it.
 # Needs docker, SERVER_URL, REPO and TOKEN (the job's own).
 set -eu
