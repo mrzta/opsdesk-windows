@@ -59,6 +59,12 @@ try {
         $pe = [BitConverter]::ToInt32($bytes, 0x3C)
         $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
         if ($machine -ne $machines[$Architecture]) { throw ('{2} PE machine is 0x{0:X4}, expected 0x{1:X4}.' -f $machine, $machines[$Architecture], $Architecture) }
+        $nativeCore = Join-Path $innerDir 'opsdesk_core.dll'
+        if (-not (Test-Path $nativeCore)) { throw "opsdesk_core.dll Rust native Core is missing from the $Architecture package." }
+        $nativeBytes = [IO.File]::ReadAllBytes($nativeCore)
+        $nativePe = [BitConverter]::ToInt32($nativeBytes, 0x3C)
+        $nativeMachine = [BitConverter]::ToUInt16($nativeBytes, $nativePe + 4)
+        if ($nativeMachine -ne $machines[$Architecture]) { throw ('{2} opsdesk_core.dll PE machine is 0x{0:X4}, expected 0x{1:X4}.' -f $nativeMachine, $machines[$Architecture], $Architecture) }
         $rows += [pscustomobject]@{
             Package = $inner.Name; Name = $id.GetAttribute('Name'); Version = $ver; MinVersion = $dep.GetAttribute('MinVersion')
             DeviceFamily = $dep.GetAttribute('Name'); Architecture = $Architecture; PEMachine = ('0x{0:X4}' -f $machine)

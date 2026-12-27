@@ -1,11 +1,17 @@
 <Project>
   <PropertyGroup>
     <RustCoreManifest>$(MSBuildThisFileDirectory)rust\opsdesk-core\Cargo.toml</RustCoreManifest>
-    <RustCoreDll>$(MSBuildThisFileDirectory)rust\opsdesk-core\target\release\opsdesk_core.dll</RustCoreDll>
+    <RustCoreTarget Condition="'$(RuntimeIdentifier)' == 'win-x64' or (('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-x64') and '$(Platform)' == 'x64')">x86_64-pc-windows-msvc</RustCoreTarget>
+    <RustCoreTarget Condition="'$(RuntimeIdentifier)' == 'win-arm64' or (('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-arm64') and '$(Platform)' == 'ARM64')">aarch64-pc-windows-msvc</RustCoreTarget>
+    <RustCoreTarget Condition="'$(RustCoreTarget)' == ''">x86_64-pc-windows-msvc</RustCoreTarget>
+    <RustCoreDll>$(MSBuildThisFileDirectory)rust\opsdesk-core\target\$(RustCoreTarget)\release\opsdesk_core.dll</RustCoreDll>
   </PropertyGroup>
 
   <Target Name="BuildOpsDeskRustCore" BeforeTargets="Build">
-    <Exec Command="cargo build --release --manifest-path &quot;$(RustCoreManifest)&quot;"
+    <Exec Command="rustup target add $(RustCoreTarget)"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          StandardOutputImportance="low" />
+    <Exec Command="cargo build --release --target $(RustCoreTarget) --manifest-path &quot;$(RustCoreManifest)&quot;"
           WorkingDirectory="$(MSBuildThisFileDirectory)"
           StandardOutputImportance="low" />
   </Target>

@@ -2,6 +2,7 @@ using System.Text;
 using OpsDesk.Core.Connectors;
 using OpsDesk.Core.Logging;
 using OpsDesk.Core.Models;
+using OpsDesk.Core.NativeInterop;
 using Renci.SshNet;
 
 namespace OpsDesk.Core.Terminal;
@@ -133,54 +134,14 @@ public sealed class PtySession : IDisposable
     public static byte[] EncodeKey(PtyKey key) => EncodeKey(key, applicationCursor: false);
 
     public static byte[] EncodeKey(PtyKey key, bool applicationCursor)
-    {
-        string cursorLead = applicationCursor ? "\x1bO" : "\x1b[";
-        string? seq = key switch
-        {
-            PtyKey.Up => cursorLead + "A",
-            PtyKey.Down => cursorLead + "B",
-            PtyKey.Right => cursorLead + "C",
-            PtyKey.Left => cursorLead + "D",
-            PtyKey.Home => cursorLead + "H",
-            PtyKey.End => cursorLead + "F",
-            PtyKey.Delete => "\x1b[3~",
-            PtyKey.Insert => "\x1b[2~",
-            PtyKey.PageUp => "\x1b[5~",
-            PtyKey.PageDown => "\x1b[6~",
-            PtyKey.BackTab => "\x1b[Z",
-            PtyKey.F1 => "\x1bOP",
-            PtyKey.F2 => "\x1bOQ",
-            PtyKey.F3 => "\x1bOR",
-            PtyKey.F4 => "\x1bOS",
-            PtyKey.F5 => "\x1b[15~",
-            PtyKey.F6 => "\x1b[17~",
-            PtyKey.F7 => "\x1b[18~",
-            PtyKey.F8 => "\x1b[19~",
-            PtyKey.F9 => "\x1b[20~",
-            PtyKey.F10 => "\x1b[21~",
-            PtyKey.F11 => "\x1b[23~",
-            PtyKey.F12 => "\x1b[24~",
-            _ => null
-        };
-        if (seq is not null) return Encoding.ASCII.GetBytes(seq);
-
-        return key switch
-        {
-            PtyKey.Enter => [(byte)'\r'],
-            PtyKey.Tab => [(byte)'\t'],
-            PtyKey.Backspace => [0x7F],
-            PtyKey.Escape => [0x1B],
-            PtyKey.CtrlC => [0x03],
-            PtyKey.CtrlD => [0x04],
-            PtyKey.CtrlL => [0x0C],
-            PtyKey.CtrlZ => [0x1A],
-            _ => []
-        };
-    }
+        => RustCore.TerminalEncodeKey((int)key, applicationCursor);
 
     /// <summary>Bytes for Ctrl+letter (A-Z), Ctrl+Space and Ctrl+[ \ ] ^ _; empty when not a control combination.</summary>
     public static byte[] EncodeControl(char c)
     {
+        byte[] native = RustCore.TerminalEncodeControl(c.ToString());
+        if (native.Length > 0) return native;
+
         char u = char.ToUpperInvariant(c);
         if (u is >= 'A' and <= 'Z') return [(byte)(u - 'A' + 1)];
         return u switch
@@ -198,30 +159,7 @@ public sealed class PtySession : IDisposable
     /// <summary>Wraps pasted text in bracketed-paste markers when enabled, stripping any embedded end marker.</summary>
     public static byte[] EncodePaste(string text, bool bracketed)
     {
-        string normalized = text.Replace("\r\n", "\r").Replace('\n', '\r');
-        normalized = StripControls(normalized);
-        if (bracketed)
-            normalized = "\x1b[200~" + normalized + "\x1b[201~";
-        return Encoding.UTF8.GetBytes(normalized);
-    }
-
-    // Whole escape sequences go first (so "\e[201~" leaves nothing behind), then any stray C0/C1 control except \t \r \n.
-    private static readonly System.Text.RegularExpressions.Regex EscapeSequences = new(
-        "\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(\x07|\x1b\\\\)?|\x1b[P^_X][^\x1b]*(\x1b\\\\)?|\x1b[ -/]*[0-~]?",
-        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    private static string StripControls(string s)
-    {
-        s = EscapeSequences.Replace(s, string.Empty);
-        StringBuilder sb = new(s.Length);
-        foreach (char c in s)
-        {
-            if (c == '\t' || c == '\r' || c == '\n') sb.Append(c);
-            else if (c < 0x20 || c == 0x7f || (c >= 0x80 && c <= 0x9f)) continue;
-            else sb.Append(c);
-        }
-
-        return sb.ToString();
+        return RustCore.TerminalEncodePaste(text, bracketed);
     }
 
     public void SendPaste(string text)

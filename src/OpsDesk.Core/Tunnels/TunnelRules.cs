@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Tunnels;
 
@@ -18,23 +20,43 @@ public static class TunnelRules
         TimeSpan.FromSeconds(60)
     ];
 
+    private static bool TryNative(Func<bool> native, bool fallback)
+    {
+        try { return native(); }
+        catch (DllNotFoundException) { return fallback; }
+        catch (EntryPointNotFoundException) { return fallback; }
+    }
+
     /// <summary>Delay before retry number <paramref name="failedAttempts"/> (1-based count of failures so far); capped at 60s.</summary>
     public static TimeSpan BackoffDelay(int failedAttempts)
     {
+        try { return RustCore.TunnelBackoff(failedAttempts); }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
         int idx = Math.Clamp(failedAttempts - 1, 0, BackoffSteps.Length - 1);
         return BackoffSteps[idx];
     }
 
-    public static bool ShouldGiveUp(int failedAttempts) => failedAttempts >= MaxConsecutiveFailures;
+    public static bool ShouldGiveUp(int failedAttempts)
+    {
+        try { return RustCore.TunnelShouldGiveUp(failedAttempts); }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+        return failedAttempts >= MaxConsecutiveFailures;
+    }
 
     public static bool IsValidPort(int port, bool allowZero = false) =>
-        port >= (allowZero ? 0 : 1) && port <= 65535;
+        TryNative(() => RustCore.TunnelIsValidPort(port, allowZero),
+            port >= (allowZero ? 0 : 1) && port <= 65535);
 
     /// <summary>Host names / IP literals only: no whitespace, quotes, shell or URL metacharacters.</summary>
     public static bool IsValidHostToken(string? value, bool allowWildcard = false)
     {
         if (string.IsNullOrWhiteSpace(value)) return false;
         string v = value.Trim();
+        try { return RustCore.TunnelIsValidHost(v, allowWildcard); }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
         if (v.Length > 253) return false;
         if (allowWildcard && v == "*") return true;
         foreach (char c in v)
@@ -47,6 +69,9 @@ public static class TunnelRules
 
     public static string NormalizeBind(string? bind)
     {
+        try { return RustCore.TunnelNormalizeBind(bind); }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
         string b = string.IsNullOrWhiteSpace(bind) ? "127.0.0.1" : bind.Trim();
         if (b.StartsWith('[') && b.EndsWith(']') && b.Length > 2) b = b[1..^1];
         if (b.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return "127.0.0.1";
@@ -59,12 +84,23 @@ public static class TunnelRules
     public static bool IsLoopbackBind(string? bind)
     {
         string b = NormalizeBind(bind);
+        try { return RustCore.TunnelIsLoopback(b); }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
         return IPAddress.TryParse(b, out IPAddress? ip) && IPAddress.IsLoopback(ip);
     }
 
     /// <summary>Warning text when the bind address is reachable beyond loopback; null when safe.</summary>
     public static string? BindWarning(TunnelConfig cfg)
     {
+        try
+        {
+            string? warning = RustCore.TunnelBindWarning((int)cfg.Direction, cfg.BindAddress ?? string.Empty, cfg.NonLoopbackAcknowledged);
+            return warning;
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+
         if (IsLoopbackBind(cfg.BindAddress)) return null;
         string bind = NormalizeBind(cfg.BindAddress);
         return cfg.Direction == TunnelDirection.Remote
@@ -74,6 +110,16 @@ public static class TunnelRules
 
     public static string? Validate(TunnelConfig cfg)
     {
+        try
+        {
+            return RustCore.TunnelValidate(
+                cfg.Name, cfg.HostId, (int)cfg.Direction, cfg.BindAddress,
+                cfg.LocalPort, cfg.RemoteHost, cfg.RemotePort,
+                cfg.LaunchUrlScheme, cfg.LaunchPath);
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+
         if (string.IsNullOrWhiteSpace(cfg.Name))
             return "Tunnel name is required.";
         if (cfg.HostId == Guid.Empty)
@@ -126,6 +172,14 @@ public static class TunnelRules
 
     public static string? BuildBrowserUrl(TunnelConfig cfg, int boundPort)
     {
+        try
+        {
+            return RustCore.TunnelBuildBrowserUrl(
+                (int)cfg.Direction, cfg.BindAddress, boundPort, cfg.LaunchUrlScheme, cfg.LaunchPath);
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+
         if (cfg.Direction != TunnelDirection.Local || boundPort <= 0)
             return null;
 
@@ -146,6 +200,13 @@ public static class TunnelRules
 
     public static string? BuildSocksProxyUrl(TunnelConfig cfg, int boundPort)
     {
+        try
+        {
+            return RustCore.TunnelBuildSocksUrl((int)cfg.Direction, cfg.BindAddress, boundPort);
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+
         if (cfg.Direction != TunnelDirection.Dynamic || boundPort <= 0)
             return null;
         string bind = NormalizeBind(cfg.BindAddress);
@@ -163,7 +224,23 @@ public static class TunnelRules
     /// <summary>Finds another tunnel that would listen on the same port/address. Local/SOCKS listeners share this PC; remote listeners are per host.</summary>
     public static TunnelConfig? FindConflict(TunnelConfig candidate, IEnumerable<TunnelConfig> others)
     {
-        foreach (TunnelConfig other in others)
+        TunnelConfig[] othersArray = others as TunnelConfig[] ?? others.ToArray();
+        try
+        {
+            string candidateJson = JsonSerializer.Serialize(candidate, TunnelJsonContext.Default.TunnelConfig);
+            string othersJson = JsonSerializer.Serialize(othersArray, TunnelJsonContext.Default.TunnelConfigArray);
+            string conflict = RustCore.TunnelFindConflict(candidateJson, othersJson);
+            if (!string.IsNullOrEmpty(conflict))
+            {
+                if (Guid.TryParse(conflict, out Guid conflictId))
+                    return othersArray.FirstOrDefault(t => t.Id == conflictId);
+                return othersArray.FirstOrDefault(t => t.Name.Equals(conflict, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+
+        foreach (TunnelConfig other in othersArray)
         {
             if (other.Id == candidate.Id) continue;
 
