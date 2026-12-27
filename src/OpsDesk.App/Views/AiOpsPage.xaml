@@ -217,12 +217,16 @@
                                 <DataTemplate x:DataType="vm:AiChatBubbleViewModel">
                                     <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,10">
                                         <StackPanel Spacing="6">
-                                            <Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <TextBlock Text="{x:Bind RoleDisplay}" FontWeight="SemiBold" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                                     <TextBlock Text="{x:Bind TimeDisplay}" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
                                                 </StackPanel>
-                                                <Button Content="Copy" Padding="8,2" FontSize="11" HorizontalAlignment="Right" Click="OnCopyMessageClick" Tag="{x:Bind}" />
+                                                <Button Grid.Column="1" Content="Copy" Padding="8,2" FontSize="11" HorizontalAlignment="Right" Click="OnCopyMessageClick" Tag="{x:Bind}" />
                                             </Grid>
                                             <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="13" LineHeight="20" />
                                         </StackPanel>

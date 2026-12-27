@@ -14,6 +14,7 @@ public sealed partial class MainWindow : Window
 {
     public MainViewModel ViewModel { get; }
     private bool _quitting;
+    private bool _closed;
     private WindowMinSize? _minSize;
     private readonly Stack<(string Tag, object? Parameter)> _navHistory = new();
     private string _currentTag = "dashboard";
@@ -53,6 +54,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            _closed = true;
             SaveWindowGeometry();
             DisposeSidebar();
             DisposeShell();
@@ -130,6 +132,7 @@ public sealed partial class MainWindow : Window
         App.Monitors.Start();
         if (StartupRegistration.StartedHidden) AppWindow.Hide();
         await ViewModel.InitializeAsync(DispatcherQueue);
+        if (_closed) return;
         App.Monitors.RunMigrationIfNeeded();
         MigrateLegacySidebar();
         App.BackupMonitor.Start();

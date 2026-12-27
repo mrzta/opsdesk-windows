@@ -21,6 +21,12 @@
                         <Setter Target="DashActions.(Grid.Row)" Value="1" />
                         <Setter Target="DashActions.(Grid.Column)" Value="0" />
                         <Setter Target="DashActions.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="KpiCol2.Width" Value="0" />
+                        <Setter Target="KpiCol3.Width" Value="0" />
+                        <Setter Target="KpiCard2.(Grid.Row)" Value="1" />
+                        <Setter Target="KpiCard2.(Grid.Column)" Value="0" />
+                        <Setter Target="KpiCard3.(Grid.Row)" Value="1" />
+                        <Setter Target="KpiCard3.(Grid.Column)" Value="1" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -102,12 +108,16 @@
             </Border>
 
             <!-- Summary KPI Strip -->
-            <Grid ColumnSpacing="14">
+            <Grid ColumnSpacing="14" RowSpacing="14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="KpiCol2" Width="*" />
+                    <ColumnDefinition x:Name="KpiCol3" Width="*" />
                 </Grid.ColumnDefinitions>
 
                 <Border Style="{StaticResource CardBorderStyle}">
@@ -146,13 +156,13 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                <Border x:Name="KpiCard2" Grid.Column="2" Style="{StaticResource CardBorderStyle}">
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="40" Height="40" CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.9">
+                        <Border Width="40" Height="40" CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}">
                             <FontIcon Glyph="&#xE950;" FontSize="18" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
@@ -163,7 +173,7 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Column="3" Style="{StaticResource CardBorderStyle}" Tapped="OnSecurityTileTapped" AutomationProperties.Name="Security issues. Filter hosts with findings">
+                <Border x:Name="KpiCard3" Grid.Column="3" Style="{StaticResource CardBorderStyle}" Tapped="OnSecurityTileTapped" AutomationProperties.Name="Security issues. Filter hosts with findings">
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -294,9 +304,13 @@
                                 </Grid>
 
                                 <!-- OS / Group Metadata -->
-                                <Grid>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind OsSummary, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{x:Bind Group, Mode=OneWay}" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Group, Mode=OneWay}" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                                 </Grid>
 
                                 <ProgressBar IsIndeterminate="True" Visibility="{x:Bind PollingVisibility, Mode=OneWay}" />
@@ -304,25 +318,37 @@
                                 <!-- Metrics Bars -->
                                 <StackPanel Spacing="8">
                                     <StackPanel Spacing="3">
-                                        <Grid>
-                                            <TextBlock Text="CPU" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <TextBlock Text="{x:Bind CpuText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="CPU" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Text="{x:Bind CpuText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" />
                                         </Grid>
                                         <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind CpuPercent, Mode=OneWay}" Foreground="{x:Bind CpuBrush, Mode=OneWay}" />
                                     </StackPanel>
 
                                     <StackPanel Spacing="3">
-                                        <Grid>
-                                            <TextBlock Text="Memory" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <TextBlock Text="{x:Bind MemoryDetail, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Memory" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Text="{x:Bind MemoryDetail, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" />
                                         </Grid>
                                         <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind MemoryPercent, Mode=OneWay}" Foreground="{x:Bind MemoryBrush, Mode=OneWay}" />
                                     </StackPanel>
 
                                     <StackPanel Spacing="3">
-                                        <Grid>
-                                            <TextBlock Text="{x:Bind DiskLabel, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <TextBlock Text="{x:Bind DiskText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind DiskLabel, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Text="{x:Bind DiskText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" />
                                         </Grid>
                                         <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind DiskPercent, Mode=OneWay}" Foreground="{x:Bind DiskBrush, Mode=OneWay}" />
                                     </StackPanel>
@@ -367,11 +393,11 @@
                                 <!-- Footer: Uptime, Load, Net, Actions -->
                                 <StackPanel Spacing="4" Margin="0,4,0,0">
                                     <TextBlock Text="{x:Bind NetworkRateText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <Grid RowSpacing="8">
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
                                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                             <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
                                                 <Run Text="Up: " /><Run Text="{x:Bind UptimeText, Mode=OneWay}" />
@@ -381,7 +407,7 @@
                                             </TextBlock>
                                         </StackPanel>
 
-                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <Button Padding="6,4" ToolTipService.ToolTip="Browse files (SFTP)" AutomationProperties.Name="Browse files" Click="OnOpenHostFilesClick" Tag="{x:Bind}">
                                                 <FontIcon Glyph="&#xE8B7;" FontSize="12" />
                                             </Button>

@@ -1,3 +1,10 @@
+### What's new (v2.2.4)
+
+- **Fleet layout fixes:** KPI strip switches to a 2×2 grid on narrower windows instead of crushing cards; OS/group metadata and CPU/memory/disk header rows no longer overlap; host footer uptime/load and action buttons share one aligned row.
+- **Responsive toolbars & overflow fixes:** wrapped header action bars on Certificates & DNS and Data & Backups in horizontal scroll views, widened Settings (`MaxWidth="920"`) with scrollable Logging/About button rows, wrapped the Alerts subtitle, and separated the AI Ops message copy button from the role/timestamp header.
+- **Reliability fixes:** thread-safe toast progress sequence counter, null/surrogate-safe tray balloon truncation with post-show cleanup, and a shutdown guard preventing background monitors from starting after the window closes.
+- **Microsoft Store package:** multi-arch `x64` + `ARM64` bundle (`2.2.4.0`).
+
 ### What's new (v2.2.2)
 
 - **Updates now come from GitHub:** *Settings > Check for updates* looks at github.com/mrzta/opsdesk, where every new version can be downloaded without an account.

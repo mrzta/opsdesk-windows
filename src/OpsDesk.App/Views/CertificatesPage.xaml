@@ -43,22 +43,23 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Padding="24,16,24,24" Spacing="16" MaxWidth="1100">
-            <Grid ColumnSpacing="8">
+            <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="2">
                     <TextBlock Text="Certificates &amp; DNS" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
-                <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="Host for resolver checks" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
-                <Button Grid.Column="2" Content="Add domain…" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnAddClick" />
-                <Button Grid.Column="3" Content="Check all" VerticalAlignment="Center" Click="OnCheckAllClick" />
-                <Button Grid.Column="4" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+                <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ComboBox x:Name="HostCombo" Width="200" PlaceholderText="Host for resolver checks" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
+                        <Button Content="Add domain…" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnAddClick" />
+                        <Button Content="Check all" VerticalAlignment="Center" Click="OnCheckAllClick" />
+                        <Button Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
 
             <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />

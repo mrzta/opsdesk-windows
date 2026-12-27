@@ -55,11 +55,23 @@ public sealed class TrayService : IDisposable
 
     public void Balloon(string title, string text)
     {
+        title ??= string.Empty;
+        text ??= string.Empty;
         _data.uFlags = NifInfo;
-        _data.szInfoTitle = title.Length > 63 ? title[..63] : title;
-        _data.szInfo = text.Length > 255 ? text[..255] : text;
+        _data.szInfoTitle = TruncateUtf16(title, 63);
+        _data.szInfo = TruncateUtf16(text, 255);
         _data.dwInfoFlags = NiifWarning;
         Shell_NotifyIconW(NimModify, ref _data);
+        _data.szInfoTitle = "";
+        _data.szInfo = "";
+        _data.uFlags = 0;
+    }
+
+    private static string TruncateUtf16(string value, int maxChars)
+    {
+        if (value.Length <= maxChars) return value;
+        if (char.IsHighSurrogate(value[maxChars - 1])) maxChars--;
+        return value[..maxChars];
     }
 
     private IntPtr WindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, nuint id, IntPtr data)

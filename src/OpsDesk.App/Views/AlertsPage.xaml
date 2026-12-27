@@ -17,7 +17,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="2">
                     <TextBlock Text="Alerts" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="Rules are checked against every live metrics frame. A rule fires once the condition has held for its duration." Style="{StaticResource CaptionTextStyle}" />
+                    <TextBlock Text="Rules are checked against every live metrics frame. A rule fires once the condition has held for its duration." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>
                 <Border Grid.Column="1" Style="{StaticResource PillBorderStyle}" VerticalAlignment="Center" Padding="12,4">
                     <TextBlock Text="{x:Bind Center.ActiveCount, Mode=OneWay}" FontWeight="SemiBold" />

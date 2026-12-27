@@ -185,7 +185,7 @@ public sealed class WindowsNotificationService : INotificationService
     private void Update(UpdateProgress u)
     {
         if (!IsAvailable) return;
-        try { _ = AppNotificationManager.Default.UpdateAsync(ToData(u.Progress, ++_sequence), u.Tag, u.Group); }
+        try { _ = AppNotificationManager.Default.UpdateAsync(ToData(u.Progress, Interlocked.Increment(ref _sequence)), u.Tag, u.Group); }
         catch (Exception ex) { AppLog.Warn("Toast", LogEvents.ActionOk, "Progress update failed: " + ex.Message); }
     }
 

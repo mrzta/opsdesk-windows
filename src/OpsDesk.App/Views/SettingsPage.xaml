@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="16" Padding="24,16,24,24" MaxWidth="780" HorizontalAlignment="Left">
+        <StackPanel Spacing="16" Padding="24,16,24,24" MaxWidth="920" HorizontalAlignment="Stretch">
             <StackPanel Spacing="4">
                 <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock Text="Configure polling cadence, appearance, and local storage" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -138,12 +138,14 @@
                     </ComboBox>
                     <CheckBox x:Name="FileLogCheck" Content="Write daily log files (kept 14 days)" Click="OnLogSettingChanged" />
                     <TextBlock x:Name="LogStatus" FontSize="12" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="RegisterButton" Content="Register Event Log source (admin)" Click="OnRegisterSourceClick" />
-                        <Button Content="Open Event Viewer" Click="OnOpenEventViewerClick" />
-                        <Button Content="Open log folder" Click="OnOpenLogFolderClick" />
-                        <Button Content="Send test event" Click="OnTestEventClick" />
-                    </StackPanel>
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="RegisterButton" Content="Register Event Log source (admin)" Click="OnRegisterSourceClick" />
+                            <Button Content="Open Event Viewer" Click="OnOpenEventViewerClick" />
+                            <Button Content="Open log folder" Click="OnOpenLogFolderClick" />
+                            <Button Content="Send test event" Click="OnTestEventClick" />
+                        </StackPanel>
+                    </ScrollViewer>
                 </StackPanel>
             </Border>
 
@@ -152,13 +154,15 @@
                     <TextBlock Text="About OpsDesk" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBlock x:Name="VersionText" FontSize="12" TextWrapping="Wrap" />
                     <TextBlock Text="A free Windows console for running your own Linux servers over SSH. Your hosts, settings and secrets stay on this PC; OpsDesk has no telemetry and only connects to the servers and services you set up." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="UpdateButton" Content="Check for updates" Click="OnCheckUpdateClick" />
-                        <Button x:Name="InstallUpdateButton" Content="Install update (SHA-256 verified)" Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="OnInstallUpdateClick" />
-                        <Button x:Name="CancelUpdateButton" Content="Cancel download" Visibility="Collapsed" Click="OnCancelUpdateClick" />
-                        <Button x:Name="ReleaseButton" Content="Open release page" Visibility="Collapsed" Click="OnOpenReleaseClick" />
-                        <Button Content="Project page" Click="OnOpenProjectClick" />
-                    </StackPanel>
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="UpdateButton" Content="Check for updates" Click="OnCheckUpdateClick" />
+                            <Button x:Name="InstallUpdateButton" Content="Install update (SHA-256 verified)" Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="OnInstallUpdateClick" />
+                            <Button x:Name="CancelUpdateButton" Content="Cancel download" Visibility="Collapsed" Click="OnCancelUpdateClick" />
+                            <Button x:Name="ReleaseButton" Content="Open release page" Visibility="Collapsed" Click="OnOpenReleaseClick" />
+                            <Button Content="Project page" Click="OnOpenProjectClick" />
+                        </StackPanel>
+                    </ScrollViewer>
                     <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Visibility="Collapsed" />
                     <TextBlock x:Name="UpdateStatus" FontSize="12" TextWrapping="Wrap" />
                 </StackPanel>

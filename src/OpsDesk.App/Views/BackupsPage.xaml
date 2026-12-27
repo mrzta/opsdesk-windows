@@ -6,22 +6,23 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Padding="24,16,24,24" Spacing="16" MaxWidth="1100">
-            <Grid ColumnSpacing="8">
+            <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="200" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="2">
                     <TextBlock Text="Data &amp; Backups" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
-                <ComboBox x:Name="ScopeCombo" Grid.Column="1" Width="190" PlaceholderText="All hosts" VerticalAlignment="Center" SelectionChanged="OnScopeChanged" />
-                <Button Grid.Column="2" Content="Back up now…" VerticalAlignment="Center" Click="OnBackupNowClick" />
-                <Button Grid.Column="3" Content="New backup set…" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnNewSetClick" />
-                <Button Grid.Column="4" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+                <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ComboBox x:Name="ScopeCombo" Width="190" PlaceholderText="All hosts" VerticalAlignment="Center" SelectionChanged="OnScopeChanged" />
+                        <Button Content="Back up now…" VerticalAlignment="Center" Click="OnBackupNowClick" />
+                        <Button Content="New backup set…" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnNewSetClick" />
+                        <Button Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
 
             <TextBlock x:Name="InfoLine" Text="OpsDesk only reads your data unless you run or schedule an action." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
