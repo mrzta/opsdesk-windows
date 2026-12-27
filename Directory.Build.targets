@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <RustCoreManifest>$(MSBuildThisFileDirectory)rust\opsdesk-core\Cargo.toml</RustCoreManifest>
+    <RustCoreDll>$(MSBuildThisFileDirectory)rust\opsdesk-core\target\release\opsdesk_core.dll</RustCoreDll>
+  </PropertyGroup>
+
+  <Target Name="BuildOpsDeskRustCore" BeforeTargets="Build">
+    <Exec Command="cargo build --release --manifest-path &quot;$(RustCoreManifest)&quot;"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          StandardOutputImportance="low" />
+  </Target>
+
+  <Target Name="CopyOpsDeskRustCore" AfterTargets="Build">
+    <Copy SourceFiles="$(RustCoreDll)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(RustCoreDll)')" />
+  </Target>
+
+  <Target Name="PublishOpsDeskRustCore" AfterTargets="Publish">
+    <Copy SourceFiles="$(RustCoreDll)"
+          DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(RustCoreDll)')" />
+  </Target>
+</Project>

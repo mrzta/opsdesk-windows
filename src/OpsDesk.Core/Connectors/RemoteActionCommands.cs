@@ -1,5 +1,6 @@
 using System.Text;
 using OpsDesk.Core.Models;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Connectors;
 
@@ -9,26 +10,34 @@ namespace OpsDesk.Core.Connectors;
 public static class RemoteActionCommands
 {
     public static string ShellQuote(string value) =>
-        "'" + value.Replace("'", "'\"'\"'") + "'";
+        RustCore.ShellQuote(value);
 
     public static string Elevate(string command, PrivilegeEscalationMode elevation) =>
         PrivilegeElevation.Wrap(command, elevation);
 
     public static string ValidateToken(string value, string label)
     {
-        if (string.IsNullOrWhiteSpace(value))
-            throw new ArgumentException($"{label} cannot be empty.", nameof(value));
-        if (value.Any(char.IsControl))
-            throw new ArgumentException($"{label} contains invalid control characters.", nameof(value));
-        return value.Trim();
+        if (!RustCore.TryValidateToken(value, out string trimmed, out int status))
+        {
+            string detail = status == 2
+                ? "contains invalid control characters"
+                : "cannot be empty";
+            throw new ArgumentException($"{label} {detail}.", nameof(value));
+        }
+        return trimmed;
     }
 
     public static string ValidateStrictIdentifier(string value, string label)
     {
-        string trimmed = ValidateToken(value, label);
-        if (trimmed.StartsWith('-')
-            || !trimmed.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':' or '@' or '/'))
-            throw new ArgumentException($"{label} contains unsupported characters.", nameof(value));
+        if (!RustCore.TryValidateStrictIdentifier(value, out string trimmed, out int status))
+        {
+            string detail = status == 2
+                ? "contains invalid control characters"
+                : status == 1
+                    ? "cannot be empty"
+                    : "contains unsupported characters";
+            throw new ArgumentException($"{label} {detail}.", nameof(value));
+        }
         return trimmed;
     }
 

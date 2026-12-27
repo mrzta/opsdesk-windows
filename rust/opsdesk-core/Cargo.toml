@@ -1,0 +1,14 @@
+[package]
+name = "opsdesk-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+panic = "abort"
+lto = "thin"
+strip = "symbols"
+

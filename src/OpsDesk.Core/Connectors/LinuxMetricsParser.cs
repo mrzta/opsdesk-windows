@@ -1,5 +1,6 @@
 using System.Globalization;
 using OpsDesk.Core.Models;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Connectors;
 
@@ -107,8 +108,10 @@ public static class LinuxMetricsParser
             List<string> unameLines = GetLines(sections, "UNAME");
             _kernelVersion = unameLines.Count > 0 ? unameLines[0].Trim() : string.Empty;
             _architecture = unameLines.Count > 1 ? unameLines[1].Trim() : string.Empty;
-            _osName = ParseOsName(GetLines(sections, "OS"));
-            _cpuCores = int.TryParse(FirstLine(sections, "CORES"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int c) && c > 0 ? c : 1;
+            _osName = RustCore.ParseOsName(GetLines(sections, "OS"));
+            _cpuCores = RustCore.TryParseCores(FirstLine(sections, "CORES"), out int cores)
+                ? cores
+                : 1;
         }
 
         public HostMetrics ParseFrame(string frameBlock, DateTimeOffset? nowOverride = null)
@@ -116,8 +119,12 @@ public static class LinuxMetricsParser
             DateTimeOffset now = nowOverride ?? DateTimeOffset.UtcNow;
             Dictionary<string, List<string>> sections = SplitSections(frameBlock, nonce);
 
-            TimeSpan uptime = ParseUptime(FirstLine(sections, "UPTIME"));
-            (double l1, double l5, double l15) = ParseLoadAverage(FirstLine(sections, "LOAD"));
+            TimeSpan uptime = RustCore.TryParseUptime(FirstLine(sections, "UPTIME"), out long uptimeSeconds)
+                ? TimeSpan.FromSeconds(uptimeSeconds)
+                : TimeSpan.Zero;
+            (double l1, double l5, double l15) = RustCore.TryParseLoad(FirstLine(sections, "LOAD"), out double rustL1, out double rustL5, out double rustL15)
+                ? (rustL1, rustL5, rustL15)
+                : (0, 0, 0);
 
             double cpuPercent = 0;
             if (TryParseCpuSample(FirstLine(sections, "CPU"), out ulong total, out ulong idle))
@@ -135,11 +142,16 @@ public static class LinuxMetricsParser
                 _hasPrevCpu = true;
             }
 
-            (long memTotal, long memUsed, long memAvail, long swapTotal, long swapUsed) = ParseMemory(GetLines(sections, "MEM"));
+            (long memTotal, long memUsed, long memAvail, long swapTotal, long swapUsed) =
+                RustCore.TryParseMemory(GetLines(sections, "MEM"), out RustCore.MemoryNative memory)
+                    ? (memory.Total, memory.Used, memory.Available, memory.SwapTotal, memory.SwapUsed)
+                    : (0, 0, 0, 0, 0);
 
             if (sections.TryGetValue("DISK", out List<string>? diskLines) && diskLines.Count > 1)
             {
-                _cachedDisks = ParseDisks(diskLines);
+                _cachedDisks = RustCore.TryParseDisks(diskLines, out IReadOnlyList<DiskMetric> rustDisks)
+                    ? rustDisks
+                    : [];
             }
 
             if (sections.TryGetValue("JOBS", out List<string>? jobLines))
@@ -283,13 +295,26 @@ public static class LinuxMetricsParser
         List<string> unameLines = GetLines(sections, "UNAME");
         string kernel = unameLines.Count > 0 ? unameLines[0].Trim() : string.Empty;
         string arch = unameLines.Count > 1 ? unameLines[1].Trim() : string.Empty;
-        string osName = ParseOsName(GetLines(sections, "OS"));
-        TimeSpan uptime = ParseUptime(FirstLine(sections, "UPTIME"));
-        (double l1, double l5, double l15) = ParseLoadAverage(FirstLine(sections, "LOAD"));
-        int cores = int.TryParse(FirstLine(sections, "CORES"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int c) && c > 0 ? c : 1;
-        double cpuPercent = ParseCpuPercent(FirstLine(sections, "CPU1"), FirstLine(sections, "CPU2"));
-        (long memTotal, long memUsed, long memAvail, long swapTotal, long swapUsed) = ParseMemory(GetLines(sections, "MEM"));
-        IReadOnlyList<DiskMetric> disks = ParseDisks(GetLines(sections, "DISK"));
+        string osName = RustCore.ParseOsName(GetLines(sections, "OS"));
+        TimeSpan uptime = RustCore.TryParseUptime(FirstLine(sections, "UPTIME"), out long uptimeSeconds)
+            ? TimeSpan.FromSeconds(uptimeSeconds)
+            : TimeSpan.Zero;
+        (double l1, double l5, double l15) = RustCore.TryParseLoad(FirstLine(sections, "LOAD"), out double rustL1, out double rustL5, out double rustL15)
+            ? (rustL1, rustL5, rustL15)
+            : (0, 0, 0);
+        int cores = RustCore.TryParseCores(FirstLine(sections, "CORES"), out int rustCores)
+            ? rustCores
+            : 1;
+        double cpuPercent = RustCore.TryParseCpu(FirstLine(sections, "CPU1"), FirstLine(sections, "CPU2"), out double rustCpuPercent)
+            ? rustCpuPercent
+            : 0;
+        (long memTotal, long memUsed, long memAvail, long swapTotal, long swapUsed) =
+            RustCore.TryParseMemory(GetLines(sections, "MEM"), out RustCore.MemoryNative memory)
+                ? (memory.Total, memory.Used, memory.Available, memory.SwapTotal, memory.SwapUsed)
+                : (0, 0, 0, 0, 0);
+        IReadOnlyList<DiskMetric> disks = RustCore.TryParseDisks(GetLines(sections, "DISK"), out IReadOnlyList<DiskMetric> rustDisks)
+            ? rustDisks
+            : [];
 
         return new HostMetrics
         {
