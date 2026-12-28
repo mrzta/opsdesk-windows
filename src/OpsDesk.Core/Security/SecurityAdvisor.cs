@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.Json;
 using OpsDesk.Core.Connectors;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Security;
 
@@ -149,9 +151,15 @@ public static class SecurityParser
 {
     public static SecurityFacts Parse(string output, string? nonce = null)
     {
+        if (RustCore.TryParseSecurityFacts(output ?? string.Empty, nonce, out string nativeJson)
+            && TryParseNativeFacts(nativeJson, out SecurityFacts? nativeFacts)
+            && nativeFacts is not null)
+            return nativeFacts;
+
         var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        string text = output ?? string.Empty;
         string prefix = string.IsNullOrEmpty(nonce) ? "" : nonce + ":";
-        foreach (string raw0 in output.Replace("\r", "").Split('\n'))
+        foreach (string raw0 in text.Replace("\r", "").Split('\n'))
         {
             string raw = raw0;
             if (prefix.Length > 0)
@@ -242,6 +250,109 @@ public static class SecurityParser
             Ports = ports.DistinctBy(p => (p.Protocol, p.Port)).OrderBy(p => p.Port).ToList(),
             DockerPublished = Many("docker_public")
         };
+    }
+
+    private static bool TryParseNativeFacts(string json, out SecurityFacts? facts)
+    {
+        facts = null;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            static string Str(JsonElement root, string name) =>
+                root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString() ?? string.Empty
+                    : string.Empty;
+            static bool Bool(JsonElement root, string name) =>
+                root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+            static int Num(JsonElement root, string name) =>
+                root.TryGetProperty(name, out JsonElement value) && value.TryGetInt32(out int number) ? number : 0;
+
+            var sshd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (root.TryGetProperty("sshd", out JsonElement sshdJson) && sshdJson.ValueKind == JsonValueKind.Object)
+                foreach (JsonProperty property in sshdJson.EnumerateObject())
+                    sshd[property.Name] = property.Value.GetString() ?? string.Empty;
+
+            var sshPorts = new List<int>();
+            if (root.TryGetProperty("ssh_ports", out JsonElement sshPortsJson) && sshPortsJson.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement item in sshPortsJson.EnumerateArray())
+                    if (item.TryGetInt32(out int port) && port is > 0 and <= 65535)
+                        sshPorts.Add(port);
+
+            var attackers = new List<(string Ip, int Count)>();
+            if (root.TryGetProperty("attackers", out JsonElement attackersJson) && attackersJson.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement item in attackersJson.EnumerateArray())
+                    attackers.Add((
+                        item.TryGetProperty("ip", out JsonElement ip) ? ip.GetString() ?? string.Empty : string.Empty,
+                        item.TryGetProperty("count", out JsonElement count) && count.TryGetInt32(out int n) ? n : 0));
+
+            var ports = new List<ListeningPort>();
+            if (root.TryGetProperty("ports", out JsonElement portsJson) && portsJson.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement item in portsJson.EnumerateArray())
+                    ports.Add(new ListeningPort(
+                        item.TryGetProperty("protocol", out JsonElement protocol) ? protocol.GetString() ?? string.Empty : string.Empty,
+                        item.TryGetProperty("address", out JsonElement address) ? address.GetString() ?? string.Empty : string.Empty,
+                        item.TryGetProperty("port", out JsonElement port) && port.TryGetInt32(out int p) ? p : 0,
+                        item.TryGetProperty("public", out JsonElement isPublic) && isPublic.ValueKind == JsonValueKind.True));
+
+            var dockerPublished = new List<string>();
+            if (root.TryGetProperty("docker_published", out JsonElement dockerJson) && dockerJson.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement item in dockerJson.EnumerateArray())
+                    dockerPublished.Add(item.GetString() ?? string.Empty);
+
+            var jails = new List<string>();
+            if (root.TryGetProperty("f2b_jails", out JsonElement jailsJson) && jailsJson.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement item in jailsJson.EnumerateArray())
+                    jails.Add(item.GetString() ?? string.Empty);
+
+            PackageManager packageManager = Num(root, "package_manager") switch
+            {
+                1 => PackageManager.Apt,
+                2 => PackageManager.Dnf,
+                3 => PackageManager.Yum,
+                4 => PackageManager.Pacman,
+                5 => PackageManager.Apk,
+                _ => PackageManager.Unknown
+            };
+
+            facts = new SecurityFacts
+            {
+                Os = Str(root, "os"),
+                IsRoot = Bool(root, "is_root"),
+                PrivilegedChecks = Bool(root, "privileged_checks"),
+                SshPorts = sshPorts,
+                IsApt = Bool(root, "is_apt"),
+                PackageManager = packageManager,
+                Fail2banInstalled = Bool(root, "f2b_installed"),
+                Fail2banActive = Bool(root, "f2b_active"),
+                Fail2banJails = jails,
+                Fail2banBanned = Num(root, "f2b_banned"),
+                CrowdSecInstalled = Bool(root, "crowdsec_installed"),
+                CrowdSecActive = Bool(root, "crowdsec_active"),
+                CrowdSecDecisions = Num(root, "crowdsec_decisions"),
+                CrowdSecBouncers = Num(root, "crowdsec_bouncers"),
+                FirewallBouncerActive = Bool(root, "firewall_bouncer_active"),
+                UfwInstalled = Bool(root, "ufw_installed"),
+                UfwActive = Bool(root, "ufw_active"),
+                InputDropPolicies = Num(root, "input_drop_policies"),
+                Sshd = sshd,
+                UnattendedUpgrades = Bool(root, "unattended_upgrades"),
+                StaleServices = Num(root, "stale_services"),
+                PendingUpdates = Num(root, "pending_updates"),
+                SecurityUpdates = Num(root, "security_updates"),
+                RebootRequired = Bool(root, "reboot_required"),
+                FailedLogins24h = Num(root, "failed_logins_24h"),
+                AcceptedLogins24h = Num(root, "accepted_logins_24h"),
+                TopAttackers = attackers,
+                Ports = ports,
+                DockerPublished = dockerPublished
+            };
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 }
 

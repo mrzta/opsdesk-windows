@@ -204,4 +204,59 @@ public sealed class LinuxMetricsParserTests
         // Disks cached across non-df ticks
         Assert.Equal(30.0, f2.PrimaryDiskUsagePercent);
     }
+
+    [Fact]
+    public void StreamSessionState_RustParserCachesJobsAndDisksWithNonce()
+    {
+        const string nonce = "0a1b2c3d";
+        using LinuxMetricsParser.StreamSessionState session = new(Guid.NewGuid(), 12, nonce);
+        session.ApplyInit($"""
+            ==={nonce}:HOSTNAME===
+            rust-host
+            ===HOSTNAME===
+            spoofed
+            ==={nonce}:UNAME===
+            6.12.0
+            x86_64
+            ==={nonce}:OS===
+            PRETTY_NAME="Rust Linux"
+            ==={nonce}:CORES===
+            4
+            """);
+
+        HostMetrics first = session.ParseFrame($"""
+            ==={nonce}:UPTIME===
+            60.0 120.0
+            ==={nonce}:LOAD===
+            0.25 0.20 0.10
+            ==={nonce}:CPU===
+            cpu 1000 0 500 8000 0 0 0 0
+            ==={nonce}:MEM===
+            MemTotal: 1000 kB
+            MemAvailable: 400 kB
+            ==={nonce}:NET===
+            eno1: 1000 1 0 0 0 0 0 0 2000 1 0 0 0 0 0 0
+            ==={nonce}:DISK===
+            Filesystem 1B-blocks Used Available Capacity Mounted on
+            /dev/sda1 1000 400 600 40% /
+            ==={nonce}:JOBS===
+            restic.service|75|restic backup
+            """, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal("rust-host", first.RemoteHostname);
+        Assert.Equal("Rust Linux", first.OsName);
+        Assert.Equal(4, first.CpuCores);
+        Assert.Single(first.Disks);
+        Assert.Single(first.RunningJobs);
+        Assert.Equal("restic.service", first.RunningJobs[0].Unit);
+
+        HostMetrics second = session.ParseFrame($"""
+            ==={nonce}:UPTIME===
+            62.0 122.0
+            """, new DateTimeOffset(2026, 1, 1, 0, 0, 2, TimeSpan.Zero));
+
+        Assert.Equal(40.0, second.PrimaryDiskUsagePercent);
+        Assert.Single(second.RunningJobs);
+        Assert.Equal("1m 2s", second.FormattedUptime);
+    }
 }

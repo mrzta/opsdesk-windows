@@ -4,8 +4,19 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.101"
 
+[workspace]
+resolver = "3"
+members = ["."]
+default-members = ["."]
+
 [lib]
 crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chrono = "0.4"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 
 [profile.release]
 panic = "abort"

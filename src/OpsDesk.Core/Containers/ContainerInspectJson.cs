@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Containers;
 
@@ -17,26 +18,17 @@ public static class ContainerInspectJson
     {
         var list = new List<ContainerInfo>();
         if (string.IsNullOrWhiteSpace(json)) return list;
-        byte[] bytes = Encoding.UTF8.GetBytes(json);
-        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { AllowMultipleValues = true, CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        string? podJson = podNames is null ? null : JsonSerializer.Serialize(podNames);
+        string native = RustCore.ContainerParseInspect(json, podJson);
         try
         {
-            while (reader.Read())
+            using JsonDocument doc = JsonDocument.Parse(native);
+            foreach (JsonElement e in doc.RootElement.EnumerateArray())
             {
-                if (reader.TokenType != JsonTokenType.StartArray && reader.TokenType != JsonTokenType.StartObject) continue;
-                using JsonDocument doc = JsonDocument.ParseValue(ref reader);
-                if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (JsonElement e in doc.RootElement.EnumerateArray())
-                        if (FromElement(e, podNames) is { } c) list.Add(c);
-                }
-                else if (FromElement(doc.RootElement, podNames) is { } c) list.Add(c);
+                if (FromNative(e) is { } c) list.Add(c);
             }
         }
-        catch (JsonException)
-        {
-            // Truncated output: keep what parsed.
-        }
+        catch (JsonException) { }
 
         return list;
     }
@@ -44,62 +36,56 @@ public static class ContainerInspectJson
     public static ContainerInfo? FromElement(JsonElement e, IReadOnlyDictionary<string, string>? podNames = null)
     {
         if (e.ValueKind != JsonValueKind.Object) return null;
-        string id = Str(e, "Id");
-        string name = Str(e, "Name").TrimStart('/');
-        if (id.Length == 0 || name.Length == 0) return null;
+        string podJson = podNames is null ? "null" : JsonSerializer.Serialize(podNames);
+        string native = RustCore.ContainerParseInspect(JsonSerializer.Serialize(e), podJson);
+        using JsonDocument doc = JsonDocument.Parse(native);
+        return doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0
+            ? FromNative(doc.RootElement[0])
+            : null;
+    }
 
-        JsonElement config = Obj(e, "Config");
-        JsonElement state = Obj(e, "State");
-        JsonElement hostConfig = Obj(e, "HostConfig");
-        JsonElement net = Obj(e, "NetworkSettings");
-
-        string Label(params string[] keys)
-        {
-            JsonElement labels = Obj(config, "Labels");
-            if (labels.ValueKind != JsonValueKind.Object) return "";
-            foreach (string k in keys)
-                if (labels.TryGetProperty(k, out JsonElement v) && v.ValueKind == JsonValueKind.String && ContainerFormat.Clean(v.GetString()) is { Length: > 0 } s)
-                    return s;
-            return "";
-        }
-
-        string project = Label("com.docker.compose.project", "io.podman.compose.project");
-        if (project.Length == 0)
-        {
-            // Podman pods group like stacks when there is no compose project.
-            string pod = Str(e, "Pod");
-            if (pod.Length > 0 && podNames is not null && podNames.TryGetValue(pod, out string? podName) && ContainerFormat.Clean(podName) is { Length: > 0 } pn)
-                project = pn;
-            else if (Str(e, "PodName") is { Length: > 0 } podName2)
-                project = podName2;
-        }
-
-        string service = Label("com.docker.compose.service", "io.podman.compose.service");
-
-        JsonElement health = Obj(state, "Health");
-        if (health.ValueKind != JsonValueKind.Object) health = Obj(state, "Healthcheck");
-
+    private static ContainerInfo? FromNative(JsonElement e)
+    {
+        if (e.ValueKind != JsonValueKind.Object) return null;
+        var ports = new List<PortMapping>();
+        foreach (JsonElement p in e.GetProperty("ports").EnumerateArray())
+            ports.Add(new PortMapping(
+                p.GetProperty("host_ip").GetString() ?? "0.0.0.0",
+                p.GetProperty("host_port").GetInt32(),
+                p.GetProperty("container_port").GetInt32(),
+                p.GetProperty("proto").GetString() ?? "tcp"));
+        var networks = e.GetProperty("networks").EnumerateArray().Select(n => n.GetString() ?? "").ToList();
+        var mounts = e.GetProperty("mounts").EnumerateArray().Select(m => new MountInfo(
+            m.GetProperty("type").GetString() ?? "bind",
+            m.GetProperty("source").GetString() ?? "",
+            m.GetProperty("destination").GetString() ?? "")).ToList();
+        string state = e.GetProperty("state").GetString() ?? "";
+        string health = e.GetProperty("health").GetString() ?? "";
         return new ContainerInfo(
-            id,
-            name,
-            Str(config, "Image") is { Length: > 0 } img ? img : Str(e, "ImageName"),
-            ContainerFormat.StripSha(Str(e, "Image")),
-            ContainerProbe.State(Str(state, "Status")),
-            HealthOf(Str(health, "Status")),
-            Int(state, "ExitCode"),
-            Bool(state, "OOMKilled"),
-            Int(e, "RestartCount"),
-            ContainerProbe.Time(Str(state, "StartedAt")),
-            ContainerProbe.Time(Str(state, "FinishedAt")),
-            Str(Obj(hostConfig, "RestartPolicy"), "Name"),
-            project,
-            service,
-            Label("com.docker.compose.project.working_dir"),
-            Label("com.docker.compose.project.config_files"),
-            Ports(Obj(net, "Ports"), Obj(hostConfig, "PortBindings")),
-            Networks(Obj(net, "Networks")),
-            Mounts(e),
-            Math.Max(0, Long(hostConfig, "Memory")));
+            e.GetProperty("id").GetString() ?? "",
+            e.GetProperty("name").GetString() ?? "",
+            e.GetProperty("image").GetString() ?? "",
+            e.GetProperty("image_id").GetString() ?? "",
+            ContainerProbe.State(state),
+            health switch
+            {
+                "healthy" => ContainerHealth.Healthy,
+                "unhealthy" => ContainerHealth.Unhealthy,
+                "starting" => ContainerHealth.Starting,
+                _ => ContainerHealth.None
+            },
+            e.GetProperty("exit_code").GetInt32(),
+            e.GetProperty("oom_killed").GetBoolean(),
+            e.GetProperty("restart_count").GetInt32(),
+            ContainerProbe.Time(e.GetProperty("started_at").GetString() ?? ""),
+            ContainerProbe.Time(e.GetProperty("finished_at").GetString() ?? ""),
+            e.GetProperty("restart_policy").GetString() ?? "",
+            e.GetProperty("project").GetString() ?? "",
+            e.GetProperty("service").GetString() ?? "",
+            e.GetProperty("working_dir").GetString() ?? "",
+            e.GetProperty("config_files").GetString() ?? "",
+            ports, networks, mounts,
+            e.GetProperty("mem_limit_bytes").GetInt64());
     }
 
     private static ContainerHealth HealthOf(string s) => s.Trim().ToLowerInvariant() switch

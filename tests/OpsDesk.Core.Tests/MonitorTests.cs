@@ -49,6 +49,19 @@ public sealed class MonitorTests
     }
 
     [Fact]
+    public void Native_monitor_logic_preserves_retries_retention_and_redaction()
+    {
+        MonitorRuntime rt = new();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Assert.Equal(MonitorTransition.None, MonitorLogic.Apply(rt, R(false, now), 1));
+        Assert.Equal(MonitorStatus.Pending, rt.Status);
+        Assert.Equal(MonitorTransition.WentDown, MonitorLogic.Apply(rt, R(false, now.AddSeconds(1)), 1));
+        Assert.Equal(MonitorStatus.Down, rt.Status);
+        Assert.Equal(30, OpsDesk.Core.Storage.RetentionSettings.DefaultDays);
+        Assert.Equal("password=***", OpsDesk.Core.Logging.LogRedactor.Redact("password=hunter2"));
+    }
+
+    [Fact]
     public async Task Tcp_check_distinguishes_open_and_closed_ports()
     {
         TcpListener listener = new(IPAddress.Loopback, 0);

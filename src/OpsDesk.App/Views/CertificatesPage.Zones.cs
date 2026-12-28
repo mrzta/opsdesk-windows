@@ -198,7 +198,6 @@ public sealed partial class CertificatesPage
             {
                 string? token = _dnsStore.Token(credential);
                 string? secret = _dnsStore.Secret(credential);
-                string? session = _dnsStore.SessionToken(credential);
                 if (string.IsNullOrWhiteSpace(token) || credential.HasUnreadableSecrets)
                 {
                     _zoneItems.Add(new DnsZoneItem
@@ -213,7 +212,7 @@ public sealed partial class CertificatesPage
 
                 try
                 {
-                    IDnsProviderClient client = DnsProviderClients.Create(credential.Kind, token, secret, credential.Region, sessionToken: session);
+                    IDnsProviderClient client = DnsProviderClients.Create(credential.Kind, token, secret);
                     IReadOnlyList<DnsZoneInfo> zones = await client.ListZonesAsync();
                     if (generation != _providerGen) { client.Dispose(); return; }
                     foreach (DnsZoneInfo zone in zones)
@@ -450,14 +449,13 @@ public sealed partial class CertificatesPage
             }
             string? token = _dnsStore.Token(credential);
             string? secret = _dnsStore.Secret(credential);
-            string? session = _dnsStore.SessionToken(credential);
             if (string.IsNullOrWhiteSpace(token) || credential.HasUnreadableSecrets)
             {
                 RenderZoneDetail(item, "The saved credential cannot be decrypted. Re-enter it in Manage providers.");
                 return;
             }
 
-            using var client = (IDisposable)DnsProviderClients.Create(item.Zone.Provider, token, secret, credential.Region, sessionToken: session);
+            using var client = (IDisposable)DnsProviderClients.Create(item.Zone.Provider, token, secret);
             IDnsProviderClient readClient = (IDnsProviderClient)client;
             IReadOnlyList<DnsRecordInfo> records = _zoneRecords.GetValueOrDefault(item.Key) ?? await readClient.ListRecordsAsync(item.Zone.Id, item.Zone.Name);
             if (generation != _providerRecordsGen) return;
@@ -547,7 +545,7 @@ public sealed partial class CertificatesPage
             {
                 var empty = new StackPanel { Spacing = 10, Padding = new Thickness(24) };
                 empty.Children.Add(PageKit.Text("No DNS providers connected", 18, true));
-                empty.Children.Add(PageKit.Text("Connect Cloudflare, Route 53, Hetzner, Porkbun, deSEC, DigitalOcean or Bunny to list zones, inspect records and run read-only health checks. OpsDesk never changes DNS records; those changes belong in Terraform.", 13, fg: PageKit.Muted));
+                empty.Children.Add(PageKit.Text("Connect Cloudflare, Hetzner, Porkbun, deSEC, DigitalOcean or Bunny to list zones, inspect records and run read-only health checks. OpsDesk never changes DNS records; those changes belong in Terraform.", 13, fg: PageKit.Muted));
                 var connect = new Button { Content = "Connect provider", Style = (Style)Application.Current.Resources["AccentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Left };
                 connect.Click += (_, _) => UiSafe.Fire(ShowConnectProviderAsync(null), "DnsConnectEmpty");
                 empty.Children.Add(connect);
@@ -1016,8 +1014,6 @@ public sealed partial class CertificatesPage
         var result = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = PageKit.Muted };
         var token = new PasswordBox();
         var secret = new PasswordBox();
-        var session = new PasswordBox();
-        var region = new TextBox { Text = "us-east-1" };
         var save = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -1033,8 +1029,6 @@ public sealed partial class CertificatesPage
             {
                 token.Visibility = Visibility.Collapsed;
                 secret.Visibility = Visibility.Collapsed;
-                session.Visibility = Visibility.Collapsed;
-                region.Visibility = Visibility.Collapsed;
                 info.Text = "DEBUG only: no token, secret or zone request leaves this PC. The fake provider returns one demo zone so the Connect → Test → Save flow can be exercised.";
                 link.Content = "";
                 link.Visibility = Visibility.Collapsed;
@@ -1050,17 +1044,12 @@ public sealed partial class CertificatesPage
             secret.Header = profile.SecretLabel;
             secret.Visibility = profile.NeedsSecret ? Visibility.Visible : Visibility.Collapsed;
             secret.PlaceholderText = credential?.ProtectedSecret is not null ? "saved — leave blank to keep" : "second credential";
-            session.Visibility = profile.NeedsSessionToken ? Visibility.Visible : Visibility.Collapsed;
-            session.Header = "AWS session token (optional)";
-            region.Visibility = profile.NeedsRegion ? Visibility.Visible : Visibility.Collapsed;
             info.Text = profile.ScopeHint;
             link.Content = profile.TokenUrl;
             link.NavigateUri = new Uri(profile.TokenUrl);
             fields.Children.Clear();
             fields.Children.Add(token);
             fields.Children.Add(secret);
-            fields.Children.Add(session);
-            fields.Children.Add(region);
             result.Text = credential is null ? "Not connected." : credential.HasUnreadableSecrets ? "Saved credential cannot be decrypted; re-enter it." : "Saved credential found.";
         }
 
@@ -1082,9 +1071,8 @@ public sealed partial class CertificatesPage
                     DnsProviderCredential? existingCredential = _dnsStore.Find(_dnsSettings, kind);
                     string? tokenValue = token.Password.Length > 0 ? token.Password : _dnsStore.Token(existingCredential);
                     string? secretValue = secret.Password.Length > 0 ? secret.Password : _dnsStore.Secret(existingCredential);
-                    string? sessionValue = session.Password.Length > 0 ? session.Password : _dnsStore.SessionToken(existingCredential);
                     if (string.IsNullOrWhiteSpace(tokenValue)) { result.Text = "Enter the " + DnsProviderCatalog.For(kind).TokenLabel + "."; return; }
-                    using var client = (IDisposable)DnsProviderClients.Create(kind, tokenValue, secretValue, region.Text.Trim(), sessionToken: sessionValue);
+                    using var client = (IDisposable)DnsProviderClients.Create(kind, tokenValue, secretValue);
                     IReadOnlyList<DnsZoneInfo> zones = await ((IDnsProviderClient)client).ListZonesAsync();
                     result.Text = $"✔ Connected. {zones.Count} zone(s) visible: {string.Join(", ", zones.Take(4).Select(z => z.Name))}";
                 }
@@ -1115,10 +1103,9 @@ public sealed partial class CertificatesPage
             DnsProviderCredential? credential = _dnsStore.Find(_dnsSettings, kind);
             string? tokenValue = token.Password.Length > 0 ? token.Password : _dnsStore.Token(credential);
             string? secretValue = secret.Password.Length > 0 ? secret.Password : _dnsStore.Secret(credential);
-            string? sessionValue = session.Password.Length > 0 ? session.Password : _dnsStore.SessionToken(credential);
             if (string.IsNullOrWhiteSpace(tokenValue)) { args.Cancel = true; result.Text = "Enter the " + profile.TokenLabel + "."; return; }
             if (profile.NeedsSecret && string.IsNullOrWhiteSpace(secretValue)) { args.Cancel = true; result.Text = "Enter the " + profile.SecretLabel + "."; return; }
-            _dnsStore.Upsert(_dnsSettings, kind, tokenValue, secretValue, region.Text.Trim(), sessionValue);
+            _dnsStore.Upsert(_dnsSettings, kind, tokenValue, secretValue);
             _dnsStore.Save(_dnsSettings);
             App.Activity.Append(new ActivityEntry(DateTimeOffset.UtcNow, "DNS", "Saved provider credential", true, 0, 0, profile.Label));
             AppLog.Info("DNS", LogEvents.ActionOk, "Saved read-only DNS credential for " + profile.Label);

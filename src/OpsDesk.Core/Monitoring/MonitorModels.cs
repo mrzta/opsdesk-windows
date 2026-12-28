@@ -202,47 +202,31 @@ public static class MonitorLogic
 {
     public static MonitorTransition Apply(MonitorRuntime rt, CheckResult result, int retries)
     {
-        rt.LastCheckUtc = result.TimeUtc;
-        if (result.Success)
-        {
-            rt.ConsecutiveFailures = 0;
-            bool recovered = rt.Status == MonitorStatus.Down;
-            rt.Status = MonitorStatus.Up;
-            rt.DownSinceUtc = null;
-            return recovered ? MonitorTransition.Recovered : MonitorTransition.None;
-        }
-
-        rt.ConsecutiveFailures++;
-        if (rt.ConsecutiveFailures > retries && rt.Status != MonitorStatus.Down)
-        {
-            rt.Status = MonitorStatus.Down;
-            rt.DownSinceUtc = result.TimeUtc;
-            return MonitorTransition.WentDown;
-        }
-
-        return MonitorTransition.None;
+        var native = NativeInterop.RustCore.ApplyMonitor(
+            (int)rt.Status, rt.ConsecutiveFailures, rt.DownSinceUtc?.UtcTicks,
+            rt.LastCheckUtc?.UtcTicks, result.TimeUtc.UtcTicks, result.Success, retries);
+        rt.Status = (MonitorStatus)native.Status;
+        rt.ConsecutiveFailures = native.Failures;
+        rt.DownSinceUtc = native.DownSinceTicks is { } down ? new DateTimeOffset(down, TimeSpan.Zero) : null;
+        rt.LastCheckUtc = new DateTimeOffset(native.LastCheckTicks, TimeSpan.Zero);
+        return (MonitorTransition)native.Transition;
     }
 
     public static bool IsDue(MonitorDefinition def, MonitorRuntime rt, DateTimeOffset now) =>
-        def.Enabled && (rt.LastCheckUtc is null || now - rt.LastCheckUtc.Value >= TimeSpan.FromSeconds(Math.Max(5, def.IntervalSeconds)));
+        NativeInterop.RustCore.MonitorIsDue(def.Enabled, def.IntervalSeconds, rt.LastCheckUtc?.UtcTicks, now.UtcTicks);
 
     public static double? UptimePercent(IEnumerable<CheckResult> results, DateTimeOffset since)
     {
-        int total = 0, ok = 0;
-        foreach (CheckResult r in results)
-        {
-            if (r.TimeUtc < since) continue;
-            total++;
-            if (r.Success) ok++;
-        }
-
-        return total == 0 ? null : ok * 100.0 / total;
+        var rows = results.Select(r => new { time_ticks = r.TimeUtc.UtcTicks, success = r.Success }).ToArray();
+        double value = NativeInterop.RustCore.MonitorUptimePercent(JsonSerializer.Serialize(rows), since.UtcTicks);
+        return value < 0 ? null : value;
     }
 
     public static int? AverageLatency(IEnumerable<CheckResult> results, DateTimeOffset since)
     {
-        List<int> values = results.Where(r => r.Success && r.TimeUtc >= since).Select(r => r.LatencyMs).ToList();
-        return values.Count == 0 ? null : (int)values.Average();
+        var rows = results.Select(r => new { time_ticks = r.TimeUtc.UtcTicks, success = r.Success, latency_ms = r.LatencyMs }).ToArray();
+        int value = NativeInterop.RustCore.MonitorAverageLatency(JsonSerializer.Serialize(rows), since.UtcTicks);
+        return value < 0 ? null : value;
     }
 }
 
@@ -327,18 +311,32 @@ public sealed class MonitorStore
                 if (!File.Exists(path)) return kept;
                 DateTimeOffset cutoff = DateTimeOffset.UtcNow - retention;
                 bool rewrite = false;
+                var rows = new List<object>();
                 foreach (string line in File.ReadLines(path))
                 {
                     if (string.IsNullOrWhiteSpace(line)) continue;
                     try
                     {
                         if (JsonSerializer.Deserialize(line, CheckResultJsonContext.Default.CheckResult) is not { } r) { rewrite = true; continue; }
+                        rows.Add(new { time_ticks = r.TimeUtc.UtcTicks, line });
                         if (r.TimeUtc < cutoff) rewrite = true;
-                        else kept.Add(r);
                     }
                     catch (JsonException) { rewrite = true; }
                 }
 
+                string native = NativeInterop.RustCore.MonitorFilterRetained(JsonSerializer.Serialize(rows), cutoff.UtcTicks);
+                using JsonDocument doc = JsonDocument.Parse(native);
+                foreach (JsonElement retained in doc.RootElement.EnumerateArray())
+                {
+                    string? line = retained.GetString();
+                    if (string.IsNullOrEmpty(line)) continue;
+                    try
+                    {
+                        if (JsonSerializer.Deserialize(line, CheckResultJsonContext.Default.CheckResult) is { } r)
+                            kept.Add(r);
+                    }
+                    catch (JsonException) { rewrite = true; }
+                }
                 if (rewrite)
                     OpsDesk.Core.Storage.AtomicFile.WriteAllLines(path, kept.Select(r => JsonSerializer.Serialize(r, CheckResultJsonContext.Default.CheckResult)));
             }

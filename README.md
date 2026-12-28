@@ -22,7 +22,7 @@ You can also add a server by hand, or import a hosts file exported from another 
 | **Backups** | See existing restic/borg/kopia/rclone jobs, run now, view logs and snapshots, **create a restic backup** (S3, SFTP, REST, local) with a systemd timer; edit plans, DB-dump hooks, restore, integrity checks, 3-2-1 posture |
 | **Kubernetes** | Over SSH (kubectl, k3s, microk8s): nodes, workloads, pod logs/exec, services and ingresses, storage, Helm, etcd snapshots, Flux/Argo status |
 | **Databases** | Read-only PostgreSQL, MariaDB/MySQL, SQLite, Redis/Valkey and MongoDB health, with guarded dumps |
-| **Certificates & DNS** | TLS expiry with alerts; read-only zone/record views for Cloudflare, Route 53, DigitalOcean, Hetzner, Porkbun, deSEC and Bunny (never edits DNS); email/DNS posture audit, RDAP expiry, resolver propagation |
+| **Certificates & DNS** | TLS expiry with alerts; read-only zone/record views for Cloudflare, DigitalOcean, Hetzner, Porkbun, deSEC and Bunny (never edits DNS); email/DNS posture audit, RDAP expiry, resolver propagation |
 | **Mail** | Self-hosted mail server manager |
 | **Settings sync** | Optional passphrase-encrypted profile backup to OneDrive or Google Drive (desktop folder); OneDrive can also sign in directly |
 | **Security** | SSH hardening, firewall and Fail2Ban posture, with reviewable fix scripts you approve first |

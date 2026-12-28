@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Models;
 
 namespace OpsDesk.Core.Databases;
@@ -46,21 +48,36 @@ public static class DatabaseDumpCommands
             throw new ArgumentException("Only SQLite targets can use a file source.", nameof(target));
         }
 
-        string script = target.Kind switch
-        {
-            DbKind.Postgres => Postgres(target, format, path),
-            DbKind.MariaDb => MariaDb(target, format, path),
-            DbKind.Sqlite => Sqlite(target, format, path),
-            DbKind.Redis => Redis(target, format, path),
-            DbKind.Mongo => Mongo(target, format, path),
-            _ => throw new ArgumentOutOfRangeException(nameof(target), "Unsupported database kind.")
-        };
-        return DatabaseText.Lf(DatabaseText.Wrap(script, elevation));
+        string? database = target.Kind is DbKind.Postgres or DbKind.MariaDb or DbKind.Mongo ? DatabaseName(target) : target.Database;
+        // No C# fallback: a dump script that Rust refuses to build must not run.
+        return RustCore.BuildDatabaseDump(
+                target.Kind.ToString().ToLowerInvariant(), target.Source.ToString().ToLowerInvariant(),
+                target.Runtime.ToString().ToLowerInvariant(), target.Name, database, target.ContainerId,
+                target.FilePath, format.ToString(), path, (int)elevation)
+            ?? throw new ArgumentException("The dump request was refused as unsafe.", nameof(target));
     }
 
     /// <summary>Parses the last valid <c>@@DBDUMP</c> marker without exposing raw command output.</summary>
     public static DatabaseDumpResult ParseResult(string? output)
     {
+        try
+        {
+            if(RustCore.TryParseDatabaseDumpResult(output,out string json))
+            {
+                using JsonDocument document=JsonDocument.Parse(json);JsonElement root=document.RootElement;
+                if(root.TryGetProperty("success",out JsonElement success)&&success.ValueKind==JsonValueKind.True)
+                {
+                    string formatText=root.TryGetProperty("format",out JsonElement formatElement)?formatElement.GetString()??"":"";if(!TryFormat(formatText,out DatabaseDumpFormat format))return Failure(DatabaseDumpFormat.PostgresCustom);
+                    string? remote=root.TryGetProperty("remote_path",out JsonElement pathElement)?pathElement.GetString():null;
+                    long? bytes=root.TryGetProperty("bytes",out JsonElement bytesElement)&&bytesElement.TryGetInt64(out long parsed)?parsed:null;
+                    string? sha=root.TryGetProperty("sha256",out JsonElement shaElement)?shaElement.GetString():null;
+                    return new DatabaseDumpResult(true,format,remote,bytes,sha?.ToLowerInvariant(),null);
+                }
+            }
+        }
+        catch
+        {
+        }
         if (string.IsNullOrEmpty(output))
             return Failure(DatabaseDumpFormat.PostgresCustom);
 
@@ -131,275 +148,4 @@ public static class DatabaseDumpCommands
 
     private static string DatabaseName(DatabaseTarget target) =>
         DbProbe.ValidateDbName(target.Database ?? target.Name, "Database name");
-
-    private static string Runtime(DatabaseTarget target) =>
-        target.Runtime == DatabaseRuntime.Podman ? "podman" : "docker";
-
-    private static string Container(DatabaseTarget target) =>
-        target.Source == DatabaseSourceKind.Container
-            ? DatabaseText.Q(target.ContainerId ?? target.Name)
-            : "''";
-
-    private static string Preamble(string destination, DatabaseDumpFormat format) => DatabaseText.Lf($$"""
-        umask 077
-        D={{DatabaseText.Q(destination)}}
-        OUTDIR=${D%/*}
-        dump_user=${SUDO_USER:-$DOAS_USER}
-        dump_group=''
-        if [ -n "$dump_user" ] && id "$dump_user" >/dev/null 2>&1; then
-          dump_group=$(id -gn "$dump_user" 2>/dev/null || true)
-        fi
-        T=''
-        T2=''
-        dump_cleanup() {
-          rc=$?
-          trap - EXIT HUP INT TERM
-          if [ -n "$T" ]; then rm -f -- "$T"; fi
-          if [ -n "$T2" ]; then rm -f -- "$T2"; fi
-          exit "$rc"
-        }
-        trap dump_cleanup EXIT
-        trap 'exit 129' HUP
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        dump_require() {
-          if [ "$1" -ne 0 ]; then
-            printf '%s\n' "Database dump failed: $2 (exit $1)." >&2
-            exit "$1"
-          fi
-        }
-        dump_fail() {
-          printf '%s\n' "$1" >&2
-          exit 1
-        }
-        dump_refuse_existing() {
-          if [ -e "$D" ] || [ -L "$D" ]; then
-            dump_fail 'Refusing to overwrite an existing database dump.'
-          fi
-        }
-        dump_publish() {
-          P=$1
-          [ -f "$P" ] && [ -s "$P" ] || dump_fail 'Database dump artifact is empty or invalid.'
-          if [ -n "$dump_group" ]; then
-            chown root:"$dump_group" -- "$P" 2>/dev/null || true
-            chmod 0640 -- "$P" || dump_fail 'Could not secure database dump artifact.'
-          else
-            chmod 0600 -- "$P" || dump_fail 'Could not secure database dump artifact.'
-          fi
-          B=$(wc -c < "$P") || dump_fail 'Could not measure database dump artifact.'
-          B=$(printf '%s' "$B" | tr -d '[:space:]')
-          case "$B" in ''|*[!0-9]*) dump_fail 'Invalid database dump size.';; esac
-          [ "$B" -gt 0 ] || dump_fail 'Database dump artifact is empty.'
-          H=$(sha256sum < "$P") || dump_fail 'Could not hash database dump artifact.'
-          H=${H%% *}
-          [ "${#H}" -eq 64 ] || dump_fail 'Invalid database dump checksum.'
-          case "$H" in *[!0-9a-fA-F]*) dump_fail 'Invalid database dump checksum.';; esac
-          dump_refuse_existing
-          ln -T -- "$P" "$D" || dump_fail 'Could not atomically publish database dump without overwriting.'
-          printf '@@DBDUMP|%s|%s|%s|%s\n' "$D" "$B" "$H" {{DatabaseText.Q(format.ToString())}}
-        }
-        mkdir -p -- "$OUTDIR"
-        dump_require "$?" 'mkdir'
-        if [ -n "$dump_group" ]; then
-          install -d -m 0710 -o root -g "$dump_group" /var/backups/opsdesk /var/backups/opsdesk/databases 2>/dev/null || true
-          chgrp "$dump_group" -- "$OUTDIR" 2>/dev/null || true
-          chmod 0710 -- "$OUTDIR" 2>/dev/null || true
-        fi
-        T=$(mktemp "$OUTDIR/.opsdesk-dump.XXXXXXXX")
-        dump_require "$?" 'mktemp'
-        """) + "\n";
-
-    private const string PgPeerSetup = """
-        PGU=''
-        if [ "$(id -u)" -eq 0 ] && command -v runuser >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
-          PGU='runuser -u postgres --'
-        fi
-        """;
-
-    private static string Postgres(DatabaseTarget target, DatabaseDumpFormat format, string destination)
-    {
-        string database = DatabaseText.Q(DatabaseName(target));
-        string dumpBody = DatabaseText.Lf($$"""
-            {{PgPeerSetup}}
-            $PGU pg_dump -Fc {{database}}
-            """);
-        string restoreBody = DatabaseText.Lf($$"""
-            {{PgPeerSetup}}
-            $PGU pg_restore --list "$1"
-            """);
-        string restoreStdinBody = DatabaseText.Lf($$"""
-            {{PgPeerSetup}}
-            $PGU pg_restore --list
-            """);
-        return Preamble(destination, format) + DatabaseText.Lf($$"""
-            dump_refuse_existing
-            RT={{DatabaseText.Q(Runtime(target))}}
-            C={{Container(target)}}
-            if [ -n "$C" ]; then
-              "$RT" exec -- "$C" sh -c {{DatabaseText.Q(dumpBody)}} > "$T"
-            else
-              sh -c {{DatabaseText.Q(dumpBody)}} > "$T"
-            fi
-            dump_require "$?" 'pg_dump'
-            if [ -n "$C" ]; then
-              "$RT" exec -i -- "$C" sh -c {{DatabaseText.Q(restoreStdinBody)}} < "$T" >/dev/null
-            else
-              sh -c {{DatabaseText.Q(restoreBody)}} sh "$T" >/dev/null
-            fi
-            dump_require "$?" 'pg_restore'
-            dump_publish "$T"
-            """);
-    }
-
-    private static string MariaDb(DatabaseTarget target, DatabaseDumpFormat format, string destination)
-    {
-        string database = DatabaseText.Q(DatabaseName(target));
-        string dumpBody = DatabaseText.Lf($$"""
-            D=mariadb-dump
-            command -v mariadb-dump >/dev/null 2>&1 || D=mysqldump
-            "$D" --single-transaction {{database}}
-            """);
-        return Preamble(destination, format) + DatabaseText.Lf($$"""
-            dump_refuse_existing
-            RT={{DatabaseText.Q(Runtime(target))}}
-            C={{Container(target)}}
-            if [ -n "$C" ]; then
-              "$RT" exec -- "$C" sh -c {{DatabaseText.Q(dumpBody)}} > "$T"
-            else
-              sh -c {{DatabaseText.Q(dumpBody)}} > "$T"
-            fi
-            dump_require "$?" 'mariadb-dump/mysqldump'
-            [ -s "$T" ] || dump_fail 'MariaDB SQL dump is empty.'
-            T2=$(mktemp "$OUTDIR/.opsdesk-dump.XXXXXXXX")
-            dump_require "$?" 'mktemp'
-            gzip -c -- "$T" > "$T2"
-            dump_require "$?" 'gzip'
-            gzip -t -- "$T2"
-            dump_require "$?" 'gzip -t'
-            dump_publish "$T2"
-            """);
-    }
-
-    private static string Sqlite(DatabaseTarget target, DatabaseDumpFormat format, string destination)
-    {
-        string source = DatabaseText.Q(DatabaseTargets.ValidateFilePath(target.FilePath));
-        return Preamble(destination, format) + DatabaseText.Lf($$"""
-            S={{source}}
-            SRC=$(readlink -f -- "$S" 2>/dev/null)
-            dump_require "$?" 'readlink'
-            [ -f "$SRC" ] && [ -r "$SRC" ] || dump_fail 'SQLite source is not a readable file.'
-            if [ -e "$D" ] || [ -L "$D" ]; then
-              DST=$(readlink -f -- "$D" 2>/dev/null || true)
-              if [ "$SRC" = "$DST" ] || [ "$S" -ef "$D" ]; then
-                dump_fail 'SQLite source and destination are the same file.'
-              fi
-            fi
-            dump_refuse_existing
-            SQLITE_PATH=$(printf '%s' "$T" | sed "s/'/''/g")
-            dump_require "$?" 'sqlite path'
-            SQLITE_PATH="'$SQLITE_PATH'"
-            sqlite3 -readonly "$SRC" ".backup $SQLITE_PATH"
-            dump_require "$?" 'sqlite3 .backup'
-            CHECK=$(sqlite3 -readonly "$T" 'PRAGMA quick_check;' 2>/dev/null)
-            dump_require "$?" 'sqlite3 quick_check'
-            [ "$CHECK" = 'ok' ] || dump_fail 'SQLite backup failed quick_check.'
-            dump_publish "$T"
-            """);
-    }
-
-    private static string Redis(DatabaseTarget target, DatabaseDumpFormat format, string destination)
-    {
-        string script = Preamble(destination, format) + DatabaseText.Lf($$"""
-            dump_refuse_existing
-            RT={{DatabaseText.Q(Runtime(target))}}
-            C={{Container(target)}}
-            rcli() {
-              if [ -n "$C" ]; then
-                "$RT" exec -- "$C" redis-cli "$@" </dev/null
-              else
-                redis-cli "$@" </dev/null
-              fi
-            }
-            redis_field() {
-              printf '%s\n' "$1" | tr -d '\r' | sed -n "s/^$2://p" | head -n 1
-            }
-            INFO=$(rcli INFO persistence 2>/dev/null)
-            dump_require "$?" 'redis-cli'
-            BUSY=$(redis_field "$INFO" rdb_bgsave_in_progress)
-            case "$BUSY" in
-              0) ;;
-              1) dump_fail 'A Redis background save is already in progress.';;
-              *) dump_fail 'Redis background save status is unavailable.';;
-            esac
-            REPLY=$(rcli BGSAVE 2>&1)
-            dump_require "$?" 'BGSAVE'
-            case "$REPLY" in
-              'Background saving started') ;;
-              *) dump_fail 'Redis BGSAVE did not start.';;
-            esac
-            DONE=0
-            I=0
-            while [ "$I" -lt 120 ]; do
-              INFO=$(rcli INFO persistence 2>/dev/null)
-              dump_require "$?" 'redis-cli'
-              BUSY=$(redis_field "$INFO" rdb_bgsave_in_progress)
-              STATUS=$(redis_field "$INFO" rdb_last_bgsave_status)
-              case "$BUSY" in
-                0)
-                  [ "$STATUS" = 'ok' ] || dump_fail 'Redis BGSAVE failed.'
-                  DONE=1
-                  break
-                  ;;
-                1) ;;
-                *) dump_fail 'Redis background save status is unavailable.';;
-              esac
-              I=$((I + 1))
-              sleep 1
-            done
-            [ "$DONE" -eq 1 ] || dump_fail 'Redis BGSAVE timed out.'
-            DIR=$(rcli --raw CONFIG GET dir 2>/dev/null)
-            dump_require "$?" 'redis-cli CONFIG GET dir'
-            DIR=$(printf '%s\n' "$DIR" | tail -n 1 | tr -d '\r')
-            FILE=$(rcli --raw CONFIG GET dbfilename 2>/dev/null)
-            dump_require "$?" 'redis-cli CONFIG GET dbfilename'
-            FILE=$(printf '%s\n' "$FILE" | tail -n 1 | tr -d '\r')
-            case "$DIR" in /*) ;; *) dump_fail 'Redis RDB directory is not absolute.';; esac
-            case "$FILE" in ''|.|..|*/*) dump_fail 'Redis RDB filename is invalid.';; esac
-            R="$DIR/$FILE"
-            if [ -n "$C" ]; then
-              "$RT" cp -- "$C:$R" "$T"
-            else
-              [ -f "$R" ] && [ -r "$R" ] && [ -s "$R" ] || dump_fail 'Redis RDB is missing or empty.'
-              cp -- "$R" "$T"
-            fi
-            dump_require "$?" 'RDB copy'
-            [ -s "$T" ] || dump_fail 'Redis RDB copy is empty.'
-            if command -v redis-check-rdb >/dev/null 2>&1; then
-              redis-check-rdb "$T" >/dev/null
-              dump_require "$?" 'redis-check-rdb'
-            fi
-            dump_publish "$T"
-            """);
-        return DatabaseText.Lf(script);
-    }
-
-    private static string Mongo(DatabaseTarget target, DatabaseDumpFormat format, string destination)
-    {
-        string database = DatabaseText.Q(DatabaseName(target));
-        string dumpBody = DatabaseText.Lf($$"""
-            mongodump --db {{database}} --archive --gzip
-            """);
-        return Preamble(destination, format) + DatabaseText.Lf($$"""
-            dump_refuse_existing
-            RT={{DatabaseText.Q(Runtime(target))}}
-            C={{Container(target)}}
-            if [ -n "$C" ]; then
-              "$RT" exec -- "$C" sh -c {{DatabaseText.Q(dumpBody)}} > "$T"
-            else
-              sh -c {{DatabaseText.Q(dumpBody)}} > "$T"
-            fi
-            dump_require "$?" 'mongodump'
-            dump_publish "$T"
-            """);
-    }
 }

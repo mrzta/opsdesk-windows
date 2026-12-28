@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using OpsDesk.Core.Models;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Secrets;
 
 namespace OpsDesk.Core.Connectors;
@@ -11,34 +11,12 @@ public static class PrivilegeElevation
 {
     public static string Wrap(string command, PrivilegeEscalationMode mode)
     {
-        if (string.IsNullOrWhiteSpace(command)) return command;
-        string normalized = command.Replace("\r\n", "\n");
-        if (mode == PrivilegeEscalationMode.None) return normalized;
-
-        string quoted = RemoteActionCommands.ShellQuote(normalized);
-        // sudo -S only consumes stdin when it actually asks for a password. With a cached timestamp or NOPASSWD the
-        // password line would stay unread and reach the elevated script, so that script drops stdin first.
-        string quotedNoStdin = RemoteActionCommands.ShellQuote("exec 0</dev/null\n" + normalized);
-        return mode switch
-        {
-            PrivilegeEscalationMode.SudoNoPass =>
-                $"if [ \"$(id -u)\" -eq 0 ]; then bash -c {quoted}; else sudo -n bash -c {quoted}; fi",
-            PrivilegeEscalationMode.SudoPrompt =>
-                $"if [ \"$(id -u)\" -eq 0 ]; then bash -c {quoted}; else sudo -S -p '' bash -c {quotedNoStdin}; fi",
-            PrivilegeEscalationMode.Doas =>
-                $"if [ \"$(id -u)\" -eq 0 ]; then bash -c {quoted}; else doas -n bash -c {quoted}; fi",
-            _ => normalized
-        };
+        return RustCore.Elevate(command, (int)mode);
     }
 
     // Matches only the exact shape Wrap() emits, so user text that merely mentions sudo never receives the password.
     public static bool NeedsSudoStdin(string command, PrivilegeEscalationMode mode) =>
-        mode == PrivilegeEscalationMode.SudoPrompt &&
-        !string.IsNullOrEmpty(command) &&
-        (command.Contains("; else sudo -S -p '' bash -c 'exec 0</dev/null", StringComparison.Ordinal) ||
-         command.StartsWith(OpsDesk.Core.Kubernetes.Kubectl.SudoPromptPreamble, StringComparison.Ordinal));
-
-    private const string StagedMarker = "#!opsdesk-staged\n";
+        RustCore.NeedsSudoStdin(command, (int)mode);
 
     /// <summary>
     /// For scripts that embed secrets. The connector sends the body over stdin into a 0600 temp file and only
@@ -46,31 +24,19 @@ public static class PrivilegeElevation
     /// Staged for every mode, including <see cref="PrivilegeEscalationMode.None"/>.
     /// </summary>
     public static string WrapStaged(string script, PrivilegeEscalationMode mode) =>
-        StagedMarker + script.Replace("\r\n", "\n");
+        RustCore.WrapStaged(script);
 
-    public static bool IsStaged(string command) => command.StartsWith(StagedMarker, StringComparison.Ordinal);
+    public static bool IsStaged(string command) => RustCore.IsStaged(command);
 
-    public static string StagedBody(string command) => command[StagedMarker.Length..];
+    public static string StagedBody(string command) => RustCore.StagedBody(command);
 
-    public static string StageCommand(int byteCount) =>
-        $"umask 077; f=$(mktemp \"${{TMPDIR:-/tmp}}/opsdesk.XXXXXXXX\") && head -c {byteCount} > \"$f\" && printf '%s\\n' \"$f\"";
+    public static string StageCommand(int byteCount) => RustCore.StageCommand(byteCount);
 
     public static string BuildStagedRunCommand(string remotePath, PrivilegeEscalationMode mode)
-    {
-        string q = RemoteActionCommands.ShellQuote(remotePath);
-        string cleanup = RemoteActionCommands.ShellQuote($"rm -f -- {q}");
-        return $"trap {cleanup} EXIT HUP INT TERM; {Wrap($"bash {q}", mode)}; exit $?";
-    }
+        => RustCore.BuildStagedRunCommand(remotePath, (int)mode);
 
     public static bool IsSudoAuthFailure(int exitCode, string? stderr)
-    {
-        if (exitCode == 0 || string.IsNullOrWhiteSpace(stderr)) return false;
-        return stderr.Contains("incorrect password", StringComparison.OrdinalIgnoreCase)
-            || stderr.Contains("Sorry, try again", StringComparison.OrdinalIgnoreCase)
-            || stderr.Contains("a password is required", StringComparison.OrdinalIgnoreCase)
-            || stderr.Contains("doas: Authorization required", StringComparison.OrdinalIgnoreCase)
-            || stderr.Contains("doas: Operation not permitted", StringComparison.OrdinalIgnoreCase);
-    }
+        => RustCore.IsSudoAuthFailure(exitCode, stderr);
 }
 
 /// <summary>

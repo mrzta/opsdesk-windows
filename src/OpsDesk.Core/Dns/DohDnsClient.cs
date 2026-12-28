@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Dns;
 
@@ -181,6 +182,9 @@ public sealed class DohDnsClient : IDnsQueryClient, IDisposable
 
     internal static string NormalizeQueryType(string? type)
     {
+        if (RustCore.TryNormalizeDnsType(type, out string nativeType))
+            return nativeType;
+
         string value = (type ?? "").Trim().ToUpperInvariant();
         if (value.Length is 0 or > 16)
             throw new ArgumentException("DNS record type is not valid.", nameof(type));
@@ -198,6 +202,9 @@ public sealed class DohDnsClient : IDnsQueryClient, IDisposable
 
     internal static string NormalizeQueryName(string? name)
     {
+        if (RustCore.TryNormalizeDnsName(name, out string nativeName))
+            return nativeName;
+
         string value = (name ?? "").Trim().TrimEnd('.').ToLowerInvariant();
         if (value.Length is 0 or > 253)
             throw new ArgumentException("DNS name is not valid.", nameof(name));
@@ -227,6 +234,24 @@ public sealed class DohDnsClient : IDnsQueryClient, IDisposable
 
     private static DnsQueryResult Parse(string name, string type, byte[] body)
     {
+        string? nativeJson = RustCore.ParseDohResponse(name, type, System.Text.Encoding.UTF8.GetString(body));
+        if (!string.IsNullOrWhiteSpace(nativeJson))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(nativeJson);
+                JsonElement root = document.RootElement;
+                int status = root.TryGetProperty("status", out JsonElement s) && s.TryGetInt32(out int code) ? code : -1;
+                bool authoritative = root.TryGetProperty("authoritative", out JsonElement aa) && aa.ValueKind == JsonValueKind.True;
+                bool authenticated = root.TryGetProperty("authenticated", out JsonElement ad) && ad.ValueKind == JsonValueKind.True;
+                string? error = root.TryGetProperty("error", out JsonElement e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
+                IReadOnlyList<DnsAnswer> answers = ParseNativeAnswers(root, "answers", name);
+                IReadOnlyList<DnsAnswer> authority = ParseNativeAnswers(root, "authority", name);
+                return new DnsQueryResult(name, type, status, authoritative, authenticated, answers, authority, error);
+            }
+            catch (JsonException) { }
+        }
+
         try
         {
             using JsonDocument document = JsonDocument.Parse(body);
@@ -249,6 +274,27 @@ public sealed class DohDnsClient : IDnsQueryClient, IDisposable
         {
             return Failure(name, type, "invalid DoH JSON response");
         }
+    }
+
+    private static IReadOnlyList<DnsAnswer> ParseNativeAnswers(JsonElement root, string property, string fallbackName)
+    {
+        if (!root.TryGetProperty(property, out JsonElement array) || array.ValueKind != JsonValueKind.Array)
+            return [];
+        var answers = new List<DnsAnswer>();
+        foreach (JsonElement item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            string answerName = item.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString() ?? fallbackName : fallbackName;
+            string answerType = item.TryGetProperty("type", out JsonElement t) && t.ValueKind == JsonValueKind.String
+                ? t.GetString() ?? "UNKNOWN" : "UNKNOWN";
+            int ttl = item.TryGetProperty("ttl", out JsonElement ttlElement) && ttlElement.TryGetInt32(out int ttlValue)
+                ? ttlValue : 0;
+            string? data = item.TryGetProperty("data", out JsonElement d) && d.ValueKind == JsonValueKind.String
+                ? d.GetString() : null;
+            if (data is not null) answers.Add(new DnsAnswer(answerName, answerType, ttl, data));
+        }
+        return answers;
     }
 
     private static IReadOnlyList<DnsAnswer> ParseAnswers(JsonElement root, string property, string fallbackName)

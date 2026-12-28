@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Terminal;
 
@@ -19,6 +20,15 @@ public static partial class TerminalLinks
     {
         if (string.IsNullOrEmpty(text) || max <= 0) return [];
         if (text.Length > MaxScanChars) text = text[^MaxScanChars..];
+        try
+        {
+            IReadOnlyList<string> native = RustCore.TerminalExtractUrls(text, max);
+            if (native.Count > 0 || text.Length > 0)
+                return native;
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<string>();
         try

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Models;
 
 namespace OpsDesk.Core.Databases;
@@ -202,6 +203,7 @@ public static class MongoProbe
     public static DatabaseProbeResult Parse(string? output, DatabaseTarget target)
     {
         target = target ?? UnknownTarget();
+        try{if(RustCore.TryParseMongoProbe(output,target,out DatabaseProbeResult native))return native;}catch{}
         string text = Bound(output);
         bool beginSeen = text.Contains(BeginMarker, StringComparison.Ordinal);
         bool endSeen = text.Contains(EndMarker, StringComparison.Ordinal);

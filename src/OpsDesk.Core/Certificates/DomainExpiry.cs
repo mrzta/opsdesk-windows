@@ -9,6 +9,7 @@ using OpsDesk.Core.Alerts;
 using OpsDesk.Core.Dns;
 using OpsDesk.Core.Monitoring;
 using OpsDesk.Core.Storage;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Certificates;
 
@@ -602,6 +603,28 @@ public sealed class RdapExpiryClient : IDisposable
 
     private static IReadOnlyDictionary<string, BootstrapService> ParseBootstrap(byte[] body)
     {
+        string? native=RustCore.ParseRdapBootstrap(Encoding.UTF8.GetString(body));
+        if(!string.IsNullOrWhiteSpace(native))
+        {
+            try
+            {
+                using JsonDocument nativeDocument=JsonDocument.Parse(native);
+                if(nativeDocument.RootElement.ValueKind==JsonValueKind.Array)
+                {
+                    var nativeServices=new Dictionary<string,BootstrapService>(StringComparer.OrdinalIgnoreCase);
+                    foreach(JsonElement item in nativeDocument.RootElement.EnumerateArray())
+                    {
+                        string? suffix=item.TryGetProperty("suffix",out JsonElement s)?s.GetString():null;
+                        string? url=item.TryGetProperty("url",out JsonElement u)?u.GetString():null;
+                        if(!string.IsNullOrWhiteSpace(suffix)&&!string.IsNullOrWhiteSpace(url)&&TryCreateBootstrapUri(url))
+                            nativeServices.TryAdd(suffix,new BootstrapService(url));
+                    }
+                    if(nativeServices.Count>0)return nativeServices;
+                }
+            }
+            catch(JsonException){}
+        }
+
         using JsonDocument document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
         JsonElement root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !TryGet(root, "services", out JsonElement entries)
@@ -693,6 +716,33 @@ public sealed class RdapExpiryClient : IDisposable
 
     private static RdapExpiryResult Parse(string domain, byte[] body)
     {
+        string? native=RustCore.ParseRdapResponse(domain,Encoding.UTF8.GetString(body));
+        if(!string.IsNullOrWhiteSpace(native))
+        {
+            try
+            {
+                using JsonDocument document=JsonDocument.Parse(native);
+                JsonElement root=document.RootElement;
+                bool success=root.TryGetProperty("success",out JsonElement ok)&&ok.ValueKind==JsonValueKind.True;
+                if(success)
+                {
+                    DateTimeOffset? expires=RdapUnix(root,"expires_at");
+                    DateTimeOffset? registered=RdapUnix(root,"registered_at");
+                    DateTimeOffset? updated=RdapUnix(root,"updated_at");
+                    IReadOnlyList<string> statuses=RdapStrings(root,"statuses");
+                    IReadOnlyList<string> nameservers=RdapStrings(root,"nameservers");
+                    bool secure=root.TryGetProperty("secure_dns",out JsonElement secureElement)&&secureElement.ValueKind==JsonValueKind.True;
+                    string? registrar=root.TryGetProperty("registrar",out JsonElement registrarElement)&&registrarElement.ValueKind==JsonValueKind.String?registrarElement.GetString():null;
+                    return new RdapExpiryResult(domain,true,expires,statuses,null){
+                        Registrar=registrar,RegisteredAt=registered,UpdatedAt=updated,
+                        Nameservers=nameservers,SecureDns=secure};
+                }
+                string? error=root.TryGetProperty("error",out JsonElement errorElement)&&errorElement.ValueKind==JsonValueKind.String?errorElement.GetString():null;
+                return Fail(domain,error??"Invalid RDAP response.");
+            }
+            catch(JsonException){}
+        }
+
         try
         {
             using JsonDocument document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
@@ -785,6 +835,19 @@ public sealed class RdapExpiryClient : IDisposable
                 return Truncate(name, 160);
         }
         return null;
+    }
+
+    private static DateTimeOffset? RdapUnix(JsonElement root,string name)=>
+        root.TryGetProperty(name,out JsonElement value)&&value.ValueKind!=JsonValueKind.Null&&value.TryGetInt64(out long seconds)
+            ?DateTimeOffset.FromUnixTimeSeconds(seconds):null;
+
+    private static IReadOnlyList<string> RdapStrings(JsonElement root,string name)
+    {
+        if(!root.TryGetProperty(name,out JsonElement array)||array.ValueKind!=JsonValueKind.Array)return [];
+        var values=new List<string>();
+        foreach(JsonElement item in array.EnumerateArray())
+            if(item.ValueKind==JsonValueKind.String&&item.GetString() is {Length:>0} value)values.Add(value);
+        return values;
     }
 
     private static DateTimeOffset? ParseDate(string? value) =>

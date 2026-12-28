@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Storage;
 
 namespace OpsDesk.Core.Security;
@@ -49,6 +50,46 @@ public sealed class SecurityPostureStore
     public static SecuritySummary Summarize(Guid hostId, SecurityReport r)
     {
         List<SecurityFinding> actionable = r.Findings.Where(f => f.Penalty > 0).ToList();
+        if (RustCore.TrySummarizeSecurity(
+            JsonSerializer.Serialize(new
+            {
+                hostId = hostId.ToString("D"),
+                score = r.Score,
+                grade = r.Grade,
+                scannedAt = r.ScannedAt.ToString("O"),
+                findings = actionable.Select(f => new
+                {
+                    id = f.Id,
+                    severity = (int)f.Severity,
+                    title = f.Title,
+                    penalty = f.Penalty
+                }).ToArray()
+            }), out string nativeJson))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(nativeJson);
+                JsonElement root = document.RootElement;
+                var top = new List<string>();
+                if (root.TryGetProperty("topFindings", out JsonElement topJson) && topJson.ValueKind == JsonValueKind.Array)
+                    foreach (JsonElement item in topJson.EnumerateArray())
+                        top.Add(item.GetString() ?? string.Empty);
+                var findings = new List<SummaryFinding>();
+                if (root.TryGetProperty("findings", out JsonElement findingsJson) && findingsJson.ValueKind == JsonValueKind.Array)
+                    foreach (JsonElement item in findingsJson.EnumerateArray())
+                        findings.Add(new SummaryFinding(
+                            item.TryGetProperty("id", out JsonElement id) ? id.GetString() ?? string.Empty : string.Empty,
+                            item.TryGetProperty("severity", out JsonElement severity) && severity.TryGetInt32(out int s) ? (FindingSeverity)s : FindingSeverity.Info,
+                            item.TryGetProperty("title", out JsonElement title) ? title.GetString() ?? string.Empty : string.Empty));
+                int issues = root.TryGetProperty("issues", out JsonElement issuesJson) && issuesJson.TryGetInt32(out int issuesCount) ? issuesCount : 0;
+                int high = root.TryGetProperty("highIssues", out JsonElement highJson) && highJson.TryGetInt32(out int highCount) ? highCount : 0;
+                int score = root.TryGetProperty("score", out JsonElement scoreJson) && scoreJson.TryGetInt32(out int scoreValue) ? scoreValue : r.Score;
+                string grade = root.TryGetProperty("grade", out JsonElement gradeJson) ? gradeJson.GetString() ?? r.Grade : r.Grade;
+                return new SecuritySummary(hostId, score, grade, issues, high, r.ScannedAt, top, findings);
+            }
+            catch (JsonException) { }
+        }
+
         return new SecuritySummary(
             hostId, r.Score, r.Grade, actionable.Count,
             actionable.Count(f => f.Severity >= FindingSeverity.High),

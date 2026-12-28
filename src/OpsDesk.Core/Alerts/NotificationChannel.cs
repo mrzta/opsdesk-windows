@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using OpsDesk.Core.Abstractions;
 
 namespace OpsDesk.Core.Alerts;
@@ -76,42 +74,17 @@ public sealed class NotificationChannel
     {
         string? token = CleanToken(protector.Unprotect(ProtectedToken), out bool badToken);
         if (badToken) return null;
-        switch (Kind)
+        if (Kind == ChannelKind.Email) return null;
+
+        string url = string.Empty;
+        if (Kind != ChannelKind.Pushover)
         {
-            case ChannelKind.Email:
-                return null;
-            case ChannelKind.Apprise:
-                if (!Uri.TryCreate(Url, UriKind.Absolute, out Uri? apprise) || apprise.Scheme is not ("http" or "https")) return null;
-                var notify = new HttpRequestMessage(HttpMethod.Post, apprise)
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["title"] = "OpsDesk", ["body"] = message }), Encoding.UTF8, "application/json")
-                };
-                if (!string.IsNullOrWhiteSpace(token)) notify.Headers.Authorization = new("Bearer", token);
-                return notify;
-            case ChannelKind.Pushover:
-                if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(Target)) return null;
-                return new HttpRequestMessage(HttpMethod.Post, "https://api.pushover.net/1/messages.json")
-                {
-                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
-                    {
-                        ["token"] = token, ["user"] = Target, ["title"] = "OpsDesk", ["message"] = message
-                    })
-                };
-            case ChannelKind.Matrix:
-                if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(Target)
-                    || !Uri.TryCreate(Url, UriKind.Absolute, out Uri? home) || home.Scheme is not ("http" or "https")) return null;
-                string txn = Guid.NewGuid().ToString("N");
-                var matrix = new HttpRequestMessage(HttpMethod.Put, MatrixSendUri(home, Target, txn))
-                {
-                    Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["msgtype"] = "m.text", ["body"] = message }), Encoding.UTF8, "application/json")
-                };
-                matrix.Headers.Authorization = new("Bearer", token);
-                return matrix;
-            default:
-                if (!Uri.TryCreate(Url, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https")) return null;
-                HttpRequestMessage req = WebhookFormat.BuildRequest(uri, message);
-                if (!string.IsNullOrWhiteSpace(token)) req.Headers.Authorization = new("Bearer", token);
-                return req;
+            if (!Uri.TryCreate(Url, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https")) return null;
+            url = uri.AbsoluteUri;
         }
+        if (Kind is ChannelKind.Pushover or ChannelKind.Matrix && (token is null || string.IsNullOrWhiteSpace(Target))) return null;
+
+        return WebhookFormat.ToRequest(NativeInterop.RustCore.NotificationChannelRequest(
+            (int)Kind, url, Target, token, message, Guid.NewGuid().ToString("N")));
     }
 }

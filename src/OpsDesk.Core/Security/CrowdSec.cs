@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using OpsDesk.Core.Connectors;
 using OpsDesk.Core.Models;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Security;
 
@@ -145,6 +146,8 @@ public static class CrowdSecProbe
 
     public static string ValidateIpOrCidr(string value)
     {
+        if (RustCore.TryValidateIpOrCidr(value, out string native))
+            return native;
         string v = (value ?? "").Trim();
         if (v.Length == 0 || v.Length > 64 || v.StartsWith('-') || v.Any(char.IsWhiteSpace) || v.Any(c => c is '\0' or '\r' or '\n'))
             throw new ArgumentException("Invalid IP or CIDR.", nameof(value));
@@ -249,6 +252,30 @@ public static class CrowdSecParser
     /// <summary>Parses <c>cscli decisions list -o json</c>. Unknown shapes yield []. Never throws.</summary>
     public static IReadOnlyList<CrowdSecDecision> ParseDecisions(string? output)
     {
+        if (RustCore.TryParseCrowdSecDecisions(output, out string nativeJson))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(nativeJson);
+                var native = new List<CrowdSecDecision>();
+                bool missingExpires = false;
+                foreach (JsonElement e in document.RootElement.EnumerateArray())
+                {
+                    string expires = e.TryGetProperty("expires", out JsonElement expiresJson) ? expiresJson.GetString() ?? string.Empty : string.Empty;
+                    if (string.IsNullOrEmpty(expires)) missingExpires = true;
+                    native.Add(new CrowdSecDecision(
+                        e.TryGetProperty("ip", out JsonElement ip) ? ip.GetString() ?? string.Empty : string.Empty,
+                        e.TryGetProperty("scenario", out JsonElement scenario) ? scenario.GetString() ?? "(unknown)" : "(unknown)",
+                        e.TryGetProperty("type", out JsonElement type) ? type.GetString() ?? "ban" : "ban",
+                        expires,
+                        e.TryGetProperty("expired", out JsonElement expired) && expired.ValueKind == JsonValueKind.True,
+                        e.TryGetProperty("source", out JsonElement source) ? source.GetString() ?? "Local" : "Local"));
+                }
+                if (!missingExpires) return native;
+            }
+            catch (JsonException) { }
+        }
+
         var list = new List<CrowdSecDecision>();
         string? trimmed = TrimJson(output);
         if (trimmed is null) return list;
@@ -298,6 +325,27 @@ public static class CrowdSecParser
     /// <summary>Parses <c>cscli bouncers list -o json</c>. Never throws.</summary>
     public static IReadOnlyList<CrowdSecBouncer> ParseBouncers(string? output)
     {
+        if (RustCore.TryParseCrowdSecBouncers(output, out string nativeJson))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(nativeJson);
+                var native = new List<CrowdSecBouncer>();
+                foreach (JsonElement e in document.RootElement.EnumerateArray())
+                {
+                    string name = e.TryGetProperty("name", out JsonElement nameJson) ? nameJson.GetString() ?? string.Empty : string.Empty;
+                    if (name.Length == 0) continue;
+                    native.Add(new CrowdSecBouncer(
+                        name,
+                        e.TryGetProperty("version", out JsonElement version) ? version.GetString() ?? string.Empty : string.Empty,
+                        e.TryGetProperty("lastPull", out JsonElement lastPull) ? lastPull.GetString() ?? string.Empty : string.Empty,
+                        e.TryGetProperty("active", out JsonElement active) && active.ValueKind == JsonValueKind.True));
+                }
+                return native;
+            }
+            catch (JsonException) { }
+        }
+
         var list = new List<CrowdSecBouncer>();
         string? trimmed = TrimJson(output);
         if (trimmed is null) return list;
@@ -345,6 +393,21 @@ public static class CrowdSecParser
     /// </summary>
     public static CrowdSecCapi ParseCapiLocal(string? output)
     {
+        if (RustCore.TryParseCrowdSecCapiLocal(output, out string nativeJson))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(nativeJson);
+                JsonElement root = document.RootElement;
+                bool nativeEnrolled = root.TryGetProperty("enrolled", out JsonElement enrolledJson) && enrolledJson.ValueKind == JsonValueKind.True;
+                bool nativeSharing = root.TryGetProperty("sharing", out JsonElement sharingJson) && sharingJson.ValueKind == JsonValueKind.True;
+                bool nativePull = root.TryGetProperty("pullCommunity", out JsonElement pullJson) && pullJson.ValueKind == JsonValueKind.True;
+                string nativeDetail = root.TryGetProperty("detail", out JsonElement detailJson) ? detailJson.GetString() ?? string.Empty : string.Empty;
+                return new CrowdSecCapi(nativeEnrolled, nativeSharing, nativePull, nativeDetail);
+            }
+            catch (JsonException) { }
+        }
+
         string t = (output ?? "").Replace("\r\n", "\n");
         string sharingRaw = LineField(t, "@@CAPI_SHARING|");
         string credentials = LineField(t, "@@CAPI_CREDENTIALS|");
@@ -419,6 +482,23 @@ public static class CrowdSecParser
     /// <summary>Extracts bare IP/CIDR entries from an allowlist file (quoted list items and bare lines).</summary>
     public static IReadOnlyList<(int Line, string Value)> ParseAllowlistEntries(string? text)
     {
+        if (RustCore.TryParseAllowlistEntries(text, out string nativeJson))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(nativeJson);
+                var native = new List<(int Line, string Value)>();
+                foreach (JsonElement item in document.RootElement.EnumerateArray())
+                {
+                    int line = item.TryGetProperty("line", out JsonElement lineJson) && lineJson.TryGetInt32(out int n) ? n : 0;
+                    string value = item.TryGetProperty("value", out JsonElement valueJson) ? valueJson.GetString() ?? string.Empty : string.Empty;
+                    if (value.Length > 0) native.Add((line, value));
+                }
+                return native;
+            }
+            catch (JsonException) { }
+        }
+
         var list = new List<(int, string)>();
         if (string.IsNullOrEmpty(text)) return list;
         string[] lines = text.Replace("\r\n", "\n").Split('\n');
@@ -438,6 +518,8 @@ public static class CrowdSecParser
     public static string InsertAllowlistEntry(string text, string value)
     {
         string v = CrowdSecProbe.ValidateIpOrCidr(value);
+        if (RustCore.TryInsertAllowlistEntry(text ?? string.Empty, v, out string native))
+            return native;
         string normalized = (text ?? "").Replace("\r\n", "\n");
         string[] lines = normalized.Split('\n');
         int insertAt = -1;
@@ -473,6 +555,8 @@ public static class CrowdSecParser
     public static string RemoveAllowlistEntry(string text, string value)
     {
         string v = CrowdSecProbe.ValidateIpOrCidr(value);
+        if (RustCore.TryRemoveAllowlistEntry(text ?? string.Empty, v, out string native))
+            return native;
         string normalized = (text ?? "").Replace("\r\n", "\n");
         string[] lines = normalized.Split('\n');
         var outLines = new List<string>(lines.Length);

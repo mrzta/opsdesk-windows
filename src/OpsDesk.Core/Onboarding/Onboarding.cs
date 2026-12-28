@@ -93,7 +93,7 @@ public static class OnboardingCatalog
         new("certs", "Certificates & DNS", "Watch TLS certificate expiry; browse DNS read-only and audit domain posture.", "\uE774", ["nginx", "caddy", "apache", "traefik", "certbot", "haproxy", "unbound", "dnsmasq", "coredns", "technitium", "adguardhome", "pihole", "acme"],
         [
             new("Watch your domains", "Add the hostnames you serve over HTTPS. OpsDesk probes each and warns before expiry.", Form: "certs"),
-            new("Read-only DNS inventory", "Optionally save a read-only token for Cloudflare, Route 53, Hetzner, Porkbun, deSEC, DigitalOcean or Bunny. Browse zones and records, export JSON/BIND, and add web hostnames to certificate and HTTP monitors. Never edit public DNS here.", Form: "cloudflare"),
+            new("Read-only DNS inventory", "Optionally save a read-only token for Cloudflare, Hetzner, Porkbun, deSEC, DigitalOcean or Bunny. Browse zones and records, export JSON/BIND, and add web hostnames to certificate and HTTP monitors. Never edit public DNS here.", Form: "cloudflare"),
             new("Audit posture & expiry", "Run a read-only audit for SPF, DMARC, DKIM, MTA-STS, TLS-RPT, CAA, DNSSEC presence, PTR, DNSBL and RDAP registration expiry. Domain expiry alerts feed AlertCenter.", PageTag: "certs", PageLabel: "Open Certificates & DNS")
         ], PrimaryPageTag: "certs"),
         new("monitors", "Monitors", "Uptime checks for sites and ports with history and alerts.", "\uE9D9", [],

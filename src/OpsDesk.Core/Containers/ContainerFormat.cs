@@ -1,4 +1,5 @@
 using System.Globalization;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Containers;
 
@@ -12,33 +13,12 @@ public static class ContainerFormat
     ];
 
     /// <summary>Parses "236.9MiB", "1.2GB", "12kB", "0B". Docker reports stats in binary units and df in decimal; the suffix decides.</summary>
-    public static long ParseBytes(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return 0;
-        string s = text.Trim().ToLowerInvariant();
-        foreach ((string suffix, double factor) in Units)
-        {
-            if (!s.EndsWith(suffix, StringComparison.Ordinal)) continue;
-            string num = s[..^suffix.Length].Trim();
-            return double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v >= 0 ? (long)Math.Round(v * factor) : 0;
-        }
-
-        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double plain) && plain >= 0 ? (long)plain : 0;
-    }
+    public static long ParseBytes(string? text) => RustCore.ContainerParseBytes(text);
 
     /// <summary>"236.9 MB", "31.0 GB", "512 B". Never mixes GiB/MiB with GB.</summary>
-    public static string Bytes(double bytes)
-    {
-        if (!double.IsFinite(bytes) || bytes < 0) bytes = 0;
-        if (bytes < 1000) return $"{bytes:0} B";
-        string[] names = ["kB", "MB", "GB", "TB", "PB"];
-        double v = bytes;
-        int i = -1;
-        while (v >= 1000 && i < names.Length - 1) { v /= 1000; i++; }
-        return $"{v.ToString("0.0", CultureInfo.InvariantCulture)} {names[i]}";
-    }
+    public static string Bytes(double bytes) => RustCore.ContainerFormatBytes(bytes);
 
-    public static string Percent(double p) => p >= 10 ? $"{p:0}%" : $"{p:0.0}%";
+    public static string Percent(double p) => RustCore.ContainerFormatPercent(p);
 
     /// <summary>"3h 12m", "2d 4h", "45s".</summary>
     public static string Span(TimeSpan t)
@@ -55,48 +35,20 @@ public static class ContainerFormat
         at is null ? "never" : now - at.Value < TimeSpan.FromSeconds(5) ? "just now" : Span(now - at.Value) + " ago";
 
     /// <summary>Image reference without the registry digest, with an explicit tag.</summary>
-    public static string ImageTag(string image)
-    {
-        if (string.IsNullOrWhiteSpace(image)) return "";
-        string s = image;
-        int at = s.IndexOf('@');
-        if (at >= 0) s = s[..at];
-        int slash = s.LastIndexOf('/');
-        string last = slash >= 0 ? s[(slash + 1)..] : s;
-        return last.Contains(':') ? s : s + ":latest";
-    }
+    public static string ImageTag(string image) => RustCore.ContainerImageTag(image);
 
-    public static string ShortId(string id)
-    {
-        string s = id.StartsWith("sha256:", StringComparison.Ordinal) ? id[7..] : id;
-        return s.Length > 12 ? s[..12] : s;
-    }
+    public static string ShortId(string id) => RustCore.ContainerShortId(id);
 
-    public static string StripSha(string id) => id.StartsWith("sha256:", StringComparison.Ordinal) ? id[7..] : id;
+    public static string StripSha(string id) => RustCore.ContainerStripSha(id);
 
     /// <summary>Go's template placeholder for a missing value; must never reach the screen.</summary>
     public const string GoNoValue = "<no value>";
 
     /// <summary>Trims and removes Go's "&lt;no value&gt;" placeholder, so a missing value is an empty string.</summary>
-    public static string Clean(string? s) =>
-        string.IsNullOrEmpty(s) ? "" : s.Replace(GoNoValue, "", StringComparison.Ordinal).Trim();
+    public static string Clean(string? s) => RustCore.ContainerClean(s);
 
     /// <summary>Shortens in the middle so both the registry and the tag stay visible: "registry.example.com/…/app:site".</summary>
-    public static string MiddleTruncate(string s, int max)
-    {
-        if (string.IsNullOrEmpty(s) || max < 5 || s.Length <= max) return s ?? "";
-        int slash = s.IndexOf('/');
-        int last = s.LastIndexOf('/');
-        if (slash > 0 && last > slash)
-        {
-            string head = s[..slash], tail = s[(last + 1)..];
-            string candidate = head + "/…/" + tail;
-            if (candidate.Length <= max) return candidate;
-        }
-
-        int keepEnd = (max - 1) / 2 + (max - 1) % 2, keepStart = max - 1 - keepEnd;
-        return s[..keepStart] + "…" + s[^keepEnd..];
-    }
+    public static string MiddleTruncate(string s, int max) => RustCore.ContainerMiddleTruncate(s, max);
 }
 
 /// <summary>Display text for one container row. Kept in Core so tests can assert nothing placeholder-like reaches the screen.</summary>

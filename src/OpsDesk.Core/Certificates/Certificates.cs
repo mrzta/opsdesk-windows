@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OpsDesk.Core.Abstractions;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Certificates;
 
@@ -231,6 +232,9 @@ public sealed class CloudflareClient : IDisposable
 
     public static string? ErrorMessage(string body)
     {
+        string? native = RustCore.ParseDnsError(body);
+        if (!string.IsNullOrWhiteSpace(native)) return native;
+
         try
         {
             using JsonDocument doc = JsonDocument.Parse(body);
@@ -244,6 +248,23 @@ public sealed class CloudflareClient : IDisposable
 
     public static IReadOnlyList<DnsZone> ParseZones(string body)
     {
+        string? native = RustCore.ParseDnsProviderJson("cloudflare","zones",body);
+        if (!string.IsNullOrWhiteSpace(native))
+        {
+            try
+            {
+                using JsonDocument document=JsonDocument.Parse(native);
+                if (document.RootElement.ValueKind==JsonValueKind.Array)
+                    return document.RootElement.EnumerateArray()
+                        .Select(zone=>new DnsZone(
+                            zone.TryGetProperty("id",out JsonElement id)?id.GetString()??"":"",
+                            zone.TryGetProperty("name",out JsonElement name)?name.GetString()??"":"",
+                            zone.TryGetProperty("status",out JsonElement status)?status.GetString()??"":""))
+                        .OrderBy(zone=>zone.Name,StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            catch(JsonException){}
+        }
+
         using JsonDocument doc = JsonDocument.Parse(body);
         if (!doc.RootElement.TryGetProperty("result", out JsonElement result) || result.ValueKind != JsonValueKind.Array) return [];
         return result.EnumerateArray()
@@ -253,6 +274,33 @@ public sealed class CloudflareClient : IDisposable
 
     public static IReadOnlyList<DnsRecord> ParseRecords(string body, out int totalPages)
     {
+        string? native = RustCore.ParseDnsProviderJson("cloudflare","records",body);
+        if (!string.IsNullOrWhiteSpace(native))
+        {
+            try
+            {
+                using JsonDocument document=JsonDocument.Parse(native);
+                if (document.RootElement.ValueKind==JsonValueKind.Array)
+                {
+                    var records=document.RootElement.EnumerateArray().Select(record=>{
+                        int ttl=record.TryGetProperty("ttl",out JsonElement ttlElement)&&ttlElement.TryGetInt32(out int ttlValue)?ttlValue:1;
+                        int? priority=record.TryGetProperty("priority",out JsonElement priorityElement)&&priorityElement.ValueKind!=JsonValueKind.Null&&priorityElement.TryGetInt32(out int priorityValue)?priorityValue:null;
+                        return new DnsRecord(
+                            record.TryGetProperty("id",out JsonElement id)?id.GetString()??"":"",
+                            record.TryGetProperty("type",out JsonElement type)?type.GetString()??"": "",
+                            record.TryGetProperty("name",out JsonElement name)?name.GetString()??"": "",
+                            record.TryGetProperty("content",out JsonElement content)?content.GetString()??"": "",
+                            record.TryGetProperty("proxied",out JsonElement proxied)&&proxied.ValueKind==JsonValueKind.True,
+                            ttl,priority);
+                    }).ToList();
+                    using JsonDocument source=JsonDocument.Parse(body);
+                    totalPages=source.RootElement.TryGetProperty("result_info",out JsonElement nativeInfo)&&nativeInfo.TryGetProperty("total_pages",out JsonElement nativePages)&&nativePages.TryGetInt32(out int nativeTotalValue)?Math.Max(1,nativeTotalValue):1;
+                    return records;
+                }
+            }
+            catch(JsonException){}
+        }
+
         using JsonDocument doc = JsonDocument.Parse(body);
         totalPages = 1;
         if (doc.RootElement.TryGetProperty("result_info", out JsonElement info) && info.TryGetProperty("total_pages", out JsonElement tp) && tp.TryGetInt32(out int pages))

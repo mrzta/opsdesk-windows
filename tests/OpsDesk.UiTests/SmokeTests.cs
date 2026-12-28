@@ -32,9 +32,10 @@ public class SmokeTests(AppFixture app) : IClassFixture<AppFixture>
     [MemberData(nameof(NavPages))]
     public void Navigation_page_opens_without_crashing(string page)
     {
-        var item = app.FindByName(page);
+        RestoreDefaultSize();
+        var item = WaitForName(page);
         Assert.NotNull(item);
-        Activate(item);
+        Activate(item!);
         Thread.Sleep(1000);
 
         Assert.True(app.IsResponding, $"App stopped responding on '{page}'.");
@@ -111,6 +112,27 @@ public class SmokeTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     private string _lastTree = "";
+
+    private void RestoreDefaultSize()
+    {
+        var pattern = app.Window.Patterns.Transform.PatternOrDefault;
+        if (pattern is { CanResize.Value: true })
+        {
+            pattern.Resize(1280, 800);
+            Thread.Sleep(400);
+        }
+    }
+
+    private AutomationElement? WaitForName(string name)
+    {
+        for (int i = 0; i < 15; i++)
+        {
+            var item = app.FindByName(name);
+            if (item is not null) return item;
+            Thread.Sleep(300);
+        }
+        return null;
+    }
 
     private AutomationElement? WaitForTab(string name)
     {

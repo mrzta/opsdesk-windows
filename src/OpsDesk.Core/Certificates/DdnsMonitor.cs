@@ -6,6 +6,7 @@ using OpsDesk.Core.Dns;
 using OpsDesk.Core.Monitoring;
 using OpsDesk.Core.Security;
 using OpsDesk.Core.Storage;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Certificates;
 
@@ -142,6 +143,9 @@ public static class DdnsComparer
     /// <summary>Canonicalizes IPv4, IPv6, bracketed IPv6 and IPv4-mapped IPv6. Invalid input returns null.</summary>
     public static string? NormalizeIp(string? value)
     {
+        if (RustCore.TryNormalizeDnsIp(value, out string nativeIp))
+            return nativeIp;
+
         if (string.IsNullOrWhiteSpace(value)) return null;
         string text = value.Trim();
         if (text.Length >= 2 && text[0] == '[' && text[^1] == ']') text = text[1..^1];

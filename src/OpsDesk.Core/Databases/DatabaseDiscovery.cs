@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Models;
 
 namespace OpsDesk.Core.Databases;
@@ -132,12 +134,39 @@ public static class DatabaseDiscovery
         """;
 
     /// <summary>Builds the bounded discovery script with optional host privilege elevation.</summary>
-    public static string Command(PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None) =>
-        DatabaseText.Wrap(DatabaseText.Lf(Script), elevation);
+    public static string Command(PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None)
+    {
+        string native = RustCore.DatabaseDiscoveryCommand((int)elevation);
+        return !string.IsNullOrWhiteSpace(native) ? native : DatabaseText.Wrap(DatabaseText.Lf(Script), elevation);
+    }
 
     /// <summary>Parses tagged discovery output, ignoring noise and malformed or unsafe rows.</summary>
     public static IReadOnlyList<DatabaseTarget> Parse(string? output)
     {
+        try
+        {
+            if (RustCore.TryParseDatabaseDiscovery(output, out string json))
+            {
+                using JsonDocument document = JsonDocument.Parse(json);
+                var native = new List<DatabaseTarget>();
+                foreach (JsonElement item in document.RootElement.EnumerateArray())
+                {
+                    DbKind? kind = JsonKind(item);
+                    DatabaseSourceKind? source = JsonSource(item);
+                    DatabaseRuntime? runtime = JsonRuntime(item);
+                    string id = item.TryGetProperty("id", out JsonElement idElement) ? idElement.GetString() ?? "" : "";
+                    string name = item.TryGetProperty("name", out JsonElement nameElement) ? nameElement.GetString() ?? "" : "";
+                    if (kind is null || source is null || runtime is null || id.Length == 0 || name.Length == 0) continue;
+                    native.Add(new DatabaseTarget(id,kind.Value,name,source.Value,runtime.Value,
+                        JsonOptional(item,"container_id"),JsonOptional(item,"service_unit"),JsonOptional(item,"endpoint"),
+                        JsonOptional(item,"database"),JsonOptional(item,"file_path")));
+                }
+                return native;
+            }
+        }
+        catch
+        {
+        }
         try
         {
             if (string.IsNullOrWhiteSpace(output)) return [];
@@ -278,6 +307,18 @@ public static class DatabaseDiscovery
         string port = endpoint[(colon + 1)..];
         return port.Length <= 5 && port.All(char.IsAsciiDigit) ? port : null;
     }
+
+    private static DbKind? JsonKind(JsonElement item)
+        => item.TryGetProperty("kind",out JsonElement value)&&value.ValueKind==JsonValueKind.String
+            ? value.GetString()?.ToLowerInvariant() switch{"postgres"=>DbKind.Postgres,"mariadb"=>DbKind.MariaDb,"redis"=>DbKind.Redis,"sqlite"=>DbKind.Sqlite,"mongo"=>DbKind.Mongo,_=>null}:null;
+    private static DatabaseSourceKind? JsonSource(JsonElement item)
+        => item.TryGetProperty("source",out JsonElement value)&&value.ValueKind==JsonValueKind.String
+            ? value.GetString()?.ToLowerInvariant() switch{"host"=>DatabaseSourceKind.Host,"container"=>DatabaseSourceKind.Container,"file"=>DatabaseSourceKind.File,_=>null}:null;
+    private static DatabaseRuntime? JsonRuntime(JsonElement item)
+        => item.TryGetProperty("runtime",out JsonElement value)&&value.ValueKind==JsonValueKind.String
+            ? value.GetString()?.ToLowerInvariant() switch{"native"=>DatabaseRuntime.Native,"docker"=>DatabaseRuntime.Docker,"podman"=>DatabaseRuntime.Podman,_=>null}:null;
+    private static string? JsonOptional(JsonElement item,string name)
+        => item.TryGetProperty(name,out JsonElement value)&&value.ValueKind==JsonValueKind.String?value.GetString():null;
 
     private static bool TryKind(string value, out DbKind kind)
     {

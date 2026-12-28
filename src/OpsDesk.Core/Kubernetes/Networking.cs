@@ -69,10 +69,10 @@ public static partial class K8sParser
     public static IReadOnlyList<K8sCertificateRequest> ParseCertificateRequestsTable(string? output) => RustCore.K8sParseList<K8sCertificateRequest>("certificate_requests_table", output);
     public static IReadOnlyList<K8sAcmeChallenge> ParseAcmeChallengesTable(string? output) => RustCore.K8sParseList<K8sAcmeChallenge>("acme_challenges_table", output);
     public static K8sNetworkingCore ParseNetworkingCore(string? json) => new(
-        RustCore.K8sParseList<K8sService>("services", json),
-        RustCore.K8sParseList<K8sEndpoint>("endpoints", json),
-        RustCore.K8sParseList<K8sIngress>("ingresses", json));
+        RustCore.K8sParseList<K8sService>("services", json, new { itemKind = "Service" }),
+        RustCore.K8sParseList<K8sEndpoint>("endpoints", json, new { itemKind = "Endpoints" }),
+        RustCore.K8sParseList<K8sIngress>("ingresses", json, new { itemKind = "Ingress" }));
     public static K8sGatewayApi ParseGatewayApi(string? json) => new(
-        RustCore.K8sParseList<K8sGateway>("gateways", json),
-        RustCore.K8sParseList<K8sHttpRoute>("http_routes", json));
+        RustCore.K8sParseList<K8sGateway>("gateways", json, new { itemKind = "Gateway" }),
+        RustCore.K8sParseList<K8sHttpRoute>("http_routes", json, new { itemKind = "HTTPRoute" }));
 }

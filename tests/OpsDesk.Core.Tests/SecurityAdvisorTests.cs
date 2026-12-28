@@ -67,6 +67,20 @@ public class SecurityAdvisorTests
     }
 
     [Fact]
+    public void Parser_accepts_nonce_prefixed_lines_and_rejects_foreign_lines()
+    {
+        SecurityFacts f = SecurityParser.Parse("""
+            abc12345:root=1
+            abc12345:sshd_port=2222
+            foreign:root=0
+            foreign:sshd_port=22
+            """, "abc12345");
+
+        Assert.True(f.IsRoot);
+        Assert.Equal([2222], f.SshPorts);
+    }
+
+    [Fact]
     public void Hardened_server_gets_top_grade()
     {
         var f = SecurityParser.Parse("""

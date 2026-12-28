@@ -226,11 +226,23 @@ public sealed partial class MailPage : Page
         if (!keepAuth) DnsScorePanel.Children.Clear();
         _domainKey = "\0";
         _backendKey = "\0";
+        SetMailActionsEnabled(false);
+    }
+
+    private void SetMailActionsEnabled(bool enabled)
+    {
+        string? tip = enabled ? null : "No mail stack detected on this host. OpsDesk manages docker-mailserver, Postfix + Dovecot, and Stalwart.";
+        foreach (Button btn in new[] { AddDomainButton, AddMailboxButton, AddAliasButton, FlushQueueButton, ViewLogsButton })
+        {
+            btn.IsEnabled = enabled;
+            ToolTipService.SetToolTip(btn, tip);
+        }
     }
 
     private void RenderAll(HostCardViewModel host)
     {
         if (_inventory is not { } inv || _backend is not { } backend || _adapter is not { }) return;
+        SetMailActionsEnabled(true);
         RenderDomains(host, inv, backend);
         RenderMailboxes(host, inv, backend);
         RenderAliases(host, inv, backend);

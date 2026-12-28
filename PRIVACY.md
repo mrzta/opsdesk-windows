@@ -18,7 +18,7 @@ OpsDesk is a free Windows application for operating your own Linux servers over 
 OpsDesk connects **only to destinations you configure or actions you start**:
 - SSH/SFTP/FTP/S3 servers you add, to run the commands and transfers you request.
 - Services you add for monitoring (HTTP/TCP/TLS checks), your Proxmox host, Kubernetes and database hosts reached over your SSH connection.
-- **DNS provider APIs, read-only, only for providers you add a token for:** Cloudflare, Amazon Route 53, DigitalOcean, Hetzner Cloud, Porkbun, deSEC and Bunny DNS. OpsDesk lists zones and records; it never changes them.
+- **DNS provider APIs, read-only, only for providers you add a token for:** Cloudflare, DigitalOcean, Hetzner Cloud, Porkbun, deSEC and Bunny DNS. OpsDesk lists zones and records; it never changes them.
 - **Public DNS-over-HTTPS resolvers** when you use the DNS propagation / audit tools: Cloudflare (`cloudflare-dns.com`), Google (`dns.google`) and Quad9 (`dns.quad9.net`). They receive the host names you query, and your IP address as any web request does.
 - **Domain-expiry (RDAP) lookups:** the IANA RDAP bootstrap file (`data.iana.org`), the registry RDAP servers it names, and the `rdap.org` fallback. They receive the domain names you watch.
 - An AI assistant endpoint **only if you configure one**; prompts are sent to that endpoint under its own terms.

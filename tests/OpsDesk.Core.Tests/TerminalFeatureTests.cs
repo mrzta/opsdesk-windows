@@ -153,4 +153,20 @@ public class TerminalFeatureTests
         Assert.Contains("admin@192.0.2.10", args);
         Assert.Contains("2222", args);
     }
+
+    [Fact]
+    public void RustNativeTerminalExportsLinksAndControlSequences()
+    {
+        var buffer = new AnsiTerminalBuffer(20, 3);
+        buffer.Feed("\x1b]2;native terminal\x07");
+        Assert.Equal("native terminal", buffer.WindowTitle);
+
+        IReadOnlyList<string> urls = TerminalLinks.ExtractUrls(
+            "https://example.com/a and www.example.org/b",
+            max: 10);
+        Assert.Equal(["https://example.com/a", "https://www.example.org/b"], urls);
+
+        Assert.Equal("\x1bOA", System.Text.Encoding.UTF8.GetString(PtySession.EncodeKey(PtyKey.Up, applicationCursor: true)));
+        Assert.Equal((byte)0x02, PtySession.EncodeControl('b')[0]);
+    }
 }

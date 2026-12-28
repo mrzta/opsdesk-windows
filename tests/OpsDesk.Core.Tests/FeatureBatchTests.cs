@@ -71,6 +71,14 @@ public class FeatureBatchTests
     }
 
     [Fact]
+    public void PackageManager_commands_match_native_shell_shapes()
+    {
+        Assert.Equal("$SUDO apt-get update -qq", Security.PackageManagers.UpdateIndex(Security.PackageManager.Apt));
+        Assert.Equal("$SUDO dnf install -y fail2ban", Security.PackageManagers.Install(Security.PackageManager.Dnf, "fail2ban"));
+        Assert.Equal("$SUDO pacman -S --noconfirm --needed fail2ban", Security.PackageManagers.Install(Security.PackageManager.Pacman, "fail2ban"));
+    }
+
+    [Fact]
     public void HostTagging_normalizes_and_groups()
     {
         var tags = HostTagging.Normalize(["Prod", " prod ", "", "HOMELAB", "homelab"]);

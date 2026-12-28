@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Alerts;
 using OpsDesk.Core.Connectors;
 using OpsDesk.Core.Models;
@@ -370,6 +372,10 @@ public static class AcmeInventoryParser
 
     public static AcmeInventory ParseInventory(string? output, bool pollSucceeded = true)
     {
+        string? native=RustCore.ParseAcmeInventory(output??string.Empty,pollSucceeded);
+        if (!string.IsNullOrWhiteSpace(native) && TryParseNativeInventory(native,pollSucceeded,out AcmeInventory? parsed))
+            return parsed;
+
         if (string.IsNullOrWhiteSpace(output))
             return new AcmeInventory { PollSucceeded = pollSucceeded, Error = pollSucceeded ? null : "Empty ACME inventory output." };
 
@@ -442,6 +448,9 @@ public static class AcmeInventoryParser
     /// <summary>Parses tagged systemd timer lines and a two-column list-unit-files fallback.</summary>
     public static IReadOnlyList<AcmeTimerInfo> ParseTimers(string? output)
     {
+        string? native=RustCore.ParseAcmeTimers(output??string.Empty);
+        if(TryParseNativeTimers(native,out IReadOnlyList<AcmeTimerInfo> nativeTimers))return nativeTimers;
+
         List<AcmeTimerInfo> timers = [];
         if (string.IsNullOrWhiteSpace(output)) return timers;
         foreach (string raw in output.Split('\n'))
@@ -472,6 +481,10 @@ public static class AcmeInventoryParser
     /// <summary>Parses only safe certbot fields: certificate name, domains and expiry. Paths are ignored even if present.</summary>
     public static IReadOnlyList<AcmeCertificate> ParseCertbotCertificates(string? output)
     {
+        string? native=RustCore.ParseAcmeCertbot(output??string.Empty);
+        if(TryParseNativeCertificates(native,AcmeAgentKind.Certbot,out IReadOnlyList<AcmeCertificate> nativeCertificates))
+            return nativeCertificates;
+
         List<AcmeCertificate> certificates = [];
         if (string.IsNullOrWhiteSpace(output)) return certificates;
         string? name = null;
@@ -517,6 +530,10 @@ public static class AcmeInventoryParser
     /// <summary>Parses acme.sh --list. The Renew column is retained as RenewAfter, never as a key path.</summary>
     public static IReadOnlyList<AcmeCertificate> ParseAcmeShCertificates(string? output)
     {
+        string? native=RustCore.ParseAcmeAcmeSh(output??string.Empty);
+        if(TryParseNativeCertificates(native,AcmeAgentKind.AcmeSh,out IReadOnlyList<AcmeCertificate> nativeCertificates))
+            return nativeCertificates;
+
         List<AcmeCertificate> certificates = [];
         if (string.IsNullOrWhiteSpace(output)) return certificates;
         foreach (string raw in output.Split('\n'))
@@ -542,6 +559,9 @@ public static class AcmeInventoryParser
     /// <summary>Parses uncommented crontab lines that actually renew with certbot or acme.sh.</summary>
     public static IReadOnlyList<AcmeCronEntry> ParseCrontab(string? output)
     {
+        string? native=RustCore.ParseAcmeCron(output??string.Empty);
+        if(TryParseNativeCron(native,out IReadOnlyList<AcmeCronEntry> nativeCron))return nativeCron;
+
         List<AcmeCronEntry> entries = [];
         if (string.IsNullOrWhiteSpace(output)) return entries;
         foreach (string raw in output.Split('\n'))
@@ -558,6 +578,9 @@ public static class AcmeInventoryParser
     /// <summary>Parses tagged service lines, `systemctl is-active` output and `systemctl status` output.</summary>
     public static IReadOnlyList<AcmeServiceInfo> ParseServiceStatus(string? output)
     {
+        string? native=RustCore.ParseAcmeServices(output??string.Empty);
+        if(TryParseNativeServices(native,out IReadOnlyList<AcmeServiceInfo> nativeServices))return nativeServices;
+
         List<AcmeServiceInfo> services = [];
         if (string.IsNullOrWhiteSpace(output)) return services;
 
@@ -621,6 +644,164 @@ public static class AcmeInventoryParser
         AcmeAgentKind.AcmeSh => "acme.sh.timer",
         _ => ""
     };
+
+    private static bool TryParseNativeTimers(string? json,out IReadOnlyList<AcmeTimerInfo> timers)
+    {
+        timers=[];
+        if(string.IsNullOrWhiteSpace(json))return false;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            if(document.RootElement.ValueKind!=JsonValueKind.Array)return false;
+            var parsed=new List<AcmeTimerInfo>();
+            foreach(JsonElement item in document.RootElement.EnumerateArray())
+            {
+                string timer=NativeString(item,"timer");if(timer.Length==0)continue;
+                parsed.Add(new AcmeTimerInfo(timer,NativeString(item,"service"),
+                    AgentFromText(NativeString(item,"agent")),NativeBool(item,"active"),NativeBool(item,"enabled"),
+                    NativeUnix(item,"next"),NativeUnix(item,"last_run"),NativeString(item,"result"),
+                    NativeInt(item,"exit_status"),NativeBool(item,"running")));
+            }
+            timers=parsed;return true;
+        }
+        catch(JsonException){return false;}
+    }
+
+    private static bool TryParseNativeServices(string? json,out IReadOnlyList<AcmeServiceInfo> services)
+    {
+        services=[];
+        if(string.IsNullOrWhiteSpace(json))return false;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            if(document.RootElement.ValueKind!=JsonValueKind.Array)return false;
+            var parsed=new List<AcmeServiceInfo>();
+            foreach(JsonElement item in document.RootElement.EnumerateArray())
+            {
+                AcmeAgentKind agent=AgentFromText(NativeString(item,"agent"));
+                if(agent!=AcmeAgentKind.Unknown)
+                    parsed.Add(new AcmeServiceInfo(agent,NativeString(item,"unit"),NativeBool(item,"active"),NativeString(item,"state")));
+            }
+            services=parsed;return true;
+        }
+        catch(JsonException){return false;}
+    }
+
+    private static bool TryParseNativeCron(string? json,out IReadOnlyList<AcmeCronEntry> cron)
+    {
+        cron=[];
+        if(string.IsNullOrWhiteSpace(json))return false;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            if(document.RootElement.ValueKind!=JsonValueKind.Array)return false;
+            var parsed=new List<AcmeCronEntry>();
+            foreach(JsonElement item in document.RootElement.EnumerateArray())
+            {
+                string schedule=NativeString(item,"schedule");if(schedule.Length==0)continue;
+                parsed.Add(new AcmeCronEntry(AgentFromText(NativeString(item,"agent")),schedule,NativeString(item,"command"),NativeUnix(item,"last_run")));
+            }
+            cron=parsed;return true;
+        }
+        catch(JsonException){return false;}
+    }
+
+    private static bool TryParseNativeCertificates(string? json, AcmeAgentKind fallback, out IReadOnlyList<AcmeCertificate> certificates)
+    {
+        certificates=[];
+        if(string.IsNullOrWhiteSpace(json))return false;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            if(document.RootElement.ValueKind!=JsonValueKind.Array)return false;
+            var parsed=new List<AcmeCertificate>();
+            foreach(JsonElement item in document.RootElement.EnumerateArray())
+            {
+                string name=NativeString(item,"name");if(name.Length==0)continue;
+                var domains=new List<string>();
+                if(item.TryGetProperty("domains",out JsonElement domainArray)&&domainArray.ValueKind==JsonValueKind.Array)
+                    foreach(JsonElement domain in domainArray.EnumerateArray())
+                        if(domain.GetString() is {Length:>0} value&&!domains.Contains(value))domains.Add(value);
+                AcmeAgentKind agent=AgentFromText(NativeString(item,"agent"));
+                if(agent==AcmeAgentKind.Unknown)agent=fallback;
+                parsed.Add(new AcmeCertificate(name,domains,NativeUnix(item,"expires_at"),NativeUnix(item,"renew_after"),agent));
+            }
+            certificates=parsed;
+            return true;
+        }
+        catch(JsonException){return false;}
+    }
+
+    private static bool TryParseNativeInventory(string json, bool pollSucceeded, out AcmeInventory? inventory)
+    {
+        inventory=null;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            JsonElement root=document.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object)return false;
+            var agents=new List<AcmeAgentKind>();
+            if(root.TryGetProperty("agents",out JsonElement agentArray)&&agentArray.ValueKind==JsonValueKind.Array)
+                foreach(JsonElement item in agentArray.EnumerateArray())
+                {
+                    AcmeAgentKind agent=AgentFromText(item.GetString()??"");
+                    if(agent!=AcmeAgentKind.Unknown&&!agents.Contains(agent))agents.Add(agent);
+                }
+            var timers=new List<AcmeTimerInfo>();
+            if(root.TryGetProperty("timers",out JsonElement timerArray)&&timerArray.ValueKind==JsonValueKind.Array)
+                foreach(JsonElement item in timerArray.EnumerateArray())
+                {
+                    string timer=NativeString(item,"timer");if(timer.Length==0)continue;
+                    timers.Add(new AcmeTimerInfo(timer,NativeString(item,"service"),
+                        AgentFromText(NativeString(item,"agent")),NativeBool(item,"active"),NativeBool(item,"enabled"),
+                        NativeUnix(item,"next"),NativeUnix(item,"last_run"),NativeString(item,"result"),
+                        NativeInt(item,"exit_status"),NativeBool(item,"running")));
+                }
+            var certificates=new List<AcmeCertificate>();
+            if(root.TryGetProperty("certificates",out JsonElement certificateArray)&&certificateArray.ValueKind==JsonValueKind.Array)
+                foreach(JsonElement item in certificateArray.EnumerateArray())
+                {
+                    string name=NativeString(item,"name");if(name.Length==0)continue;
+                    var domains=new List<string>();
+                    if(item.TryGetProperty("domains",out JsonElement domainArray)&&domainArray.ValueKind==JsonValueKind.Array)
+                        foreach(JsonElement domain in domainArray.EnumerateArray())
+                            if(domain.GetString() is {Length:>0} value&&!domains.Contains(value))domains.Add(value);
+                    certificates.Add(new AcmeCertificate(name,domains,NativeUnix(item,"expires_at"),
+                        NativeUnix(item,"renew_after"),AgentFromText(NativeString(item,"agent"))));
+                }
+            var cron=new List<AcmeCronEntry>();
+            if(root.TryGetProperty("cron",out JsonElement cronArray)&&cronArray.ValueKind==JsonValueKind.Array)
+                foreach(JsonElement item in cronArray.EnumerateArray())
+                {
+                    string schedule=NativeString(item,"schedule");if(schedule.Length==0)continue;
+                    cron.Add(new AcmeCronEntry(AgentFromText(NativeString(item,"agent")),schedule,
+                        NativeString(item,"command"),NativeUnix(item,"last_run")));
+                }
+            var services=new List<AcmeServiceInfo>();
+            if(root.TryGetProperty("services",out JsonElement serviceArray)&&serviceArray.ValueKind==JsonValueKind.Array)
+                foreach(JsonElement item in serviceArray.EnumerateArray())
+                {
+                    AcmeAgentKind agent=AgentFromText(NativeString(item,"agent"));
+                    if(agent!=AcmeAgentKind.Unknown)
+                        services.Add(new AcmeServiceInfo(agent,NativeString(item,"unit"),NativeBool(item,"active"),NativeString(item,"state")));
+                }
+            inventory=new AcmeInventory{Agents=agents,Timers=timers,Certificates=certificates,Cron=cron,
+                Services=services,PollSucceeded=pollSucceeded,
+                Error=NativeString(root,"error") is {Length:>0} error?error:null};
+            return true;
+        }
+        catch(JsonException){return false;}
+    }
+
+    private static string NativeString(JsonElement item,string name)=>
+        item.TryGetProperty(name,out JsonElement value)&&value.ValueKind==JsonValueKind.String?value.GetString()??"": "";
+    private static bool NativeBool(JsonElement item,string name)=>
+        item.TryGetProperty(name,out JsonElement value)&&value.ValueKind==JsonValueKind.True;
+    private static int NativeInt(JsonElement item,string name)=>
+        item.TryGetProperty(name,out JsonElement value)&&value.TryGetInt32(out int parsed)?parsed:0;
+    private static DateTimeOffset? NativeUnix(JsonElement item,string name)=>
+        item.TryGetProperty(name,out JsonElement value)&&value.ValueKind!=JsonValueKind.Null&&value.TryGetInt64(out long seconds)
+            ?DateTimeOffset.FromUnixTimeSeconds(seconds):null;
 
     private static AcmeInventory ParseNativeInventory(string output, bool pollSucceeded)
     {
@@ -938,6 +1119,9 @@ public static class AcmeDryRunParser
 {
     public static AcmeDryRunResult ParseCertbot(string? output, int exitCode)
     {
+        string? native=RustCore.ParseAcmeDryRun("certbot",output??string.Empty,exitCode);
+        if(TryParseNativeDryRun(native,out AcmeDryRunResult? parsed))return parsed;
+
         if (string.IsNullOrWhiteSpace(output))
             return new AcmeDryRunResult(true, false, false, "Certbot returned no dry-run output.", exitCode);
 
@@ -974,8 +1158,10 @@ public static class AcmeDryRunParser
 
     /// <summary>acme.sh has no safe dry-run; this never returns a success.</summary>
     public static AcmeDryRunResult ParseAcmeSh(string? output, int exitCode) =>
-        new(false, false, false,
-            "acme.sh does not provide a dry-run; OpsDesk never treats its production renewal as a dry-run. Exit code: " + exitCode + ".");
+        TryParseNativeDryRun(RustCore.ParseAcmeDryRun("acme.sh",output??string.Empty,exitCode),out AcmeDryRunResult? parsed)
+            ? parsed
+            : new(false, false, false,
+                "acme.sh does not provide a dry-run; OpsDesk never treats its production renewal as a dry-run. Exit code: " + exitCode + ".");
 
     public static AcmeDryRunResult Parse(AcmeAgentKind agent, string? output, int exitCode) => agent switch
     {
@@ -984,6 +1170,25 @@ public static class AcmeDryRunParser
         _ => new AcmeDryRunResult(false, false, false,
             "No renewal dry-run parser exists for this ACME client. Exit code: " + exitCode + ".")
     };
+
+    private static bool TryParseNativeDryRun(string? json,out AcmeDryRunResult? result)
+    {
+        result=null;
+        if(string.IsNullOrWhiteSpace(json))return false;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            JsonElement root=document.RootElement;
+            bool supported=root.TryGetProperty("supported",out JsonElement s)&&s.ValueKind==JsonValueKind.True;
+            bool success=root.TryGetProperty("success",out JsonElement ok)&&ok.ValueKind==JsonValueKind.True;
+            bool attempted=root.TryGetProperty("attempted",out JsonElement a)&&a.ValueKind==JsonValueKind.True;
+            string message=root.TryGetProperty("message",out JsonElement messageJson)?messageJson.GetString()??string.Empty:string.Empty;
+            int exitCode=root.TryGetProperty("exit_code",out JsonElement exitJson)&&exitJson.TryGetInt32(out int exitValue)?exitValue:0;
+            result=new AcmeDryRunResult(supported,success,attempted,message,exitCode);
+            return true;
+        }
+        catch(JsonException){return false;}
+    }
 
     private static bool ContainsAny(string text, params string[] values) =>
         values.Any(v => text.Contains(v, StringComparison.OrdinalIgnoreCase));

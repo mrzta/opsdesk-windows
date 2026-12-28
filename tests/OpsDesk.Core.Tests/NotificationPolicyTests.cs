@@ -38,6 +38,18 @@ public sealed class NotificationPolicyTests
     }
 
     [Fact]
+    public void Maintenance_mutes_fires_but_not_resolves()
+    {
+        NotificationPolicy p = new();
+        Guid r = Guid.NewGuid(), h = Guid.NewGuid();
+        AlertSettings s = Settings();
+        s.MaintenanceUntil[h] = Noon.AddHours(1);
+        Assert.Equal(NotifyDecision.None, p.Decide(Fired(r, h), s, Noon));
+        AlertEvent resolved = Resolved(r, h);
+        Assert.True(p.Decide(resolved, s, Noon.AddMinutes(5)).Webhook is false);
+    }
+
+    [Fact]
     public void Webhook_respects_minimum_severity()
     {
         NotificationPolicy p = new();

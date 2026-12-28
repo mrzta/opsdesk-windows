@@ -13,7 +13,7 @@ OpsDesk is a free desktop control room for people who run their own Linux server
 • Kubernetes over SSH (kubectl, k3s, microk8s): nodes, workloads, pod logs, services, storage, Helm and etcd snapshots
 • Databases: read-only health for PostgreSQL, MariaDB/MySQL, SQLite, Redis/Valkey and MongoDB, with guarded dumps
 • Backups: view restic/borg schedules and snapshots, create and edit restic backups, browse and restore snapshots, integrity checks
-• Certificates & DNS: watch TLS expiry, read-only DNS zones from Cloudflare, Route 53, DigitalOcean, Hetzner, Porkbun, deSEC and Bunny (OpsDesk never edits DNS), email-DNS and domain-expiry checks
+• Certificates & DNS: watch TLS expiry, read-only DNS zones from Cloudflare, DigitalOcean, Hetzner, Porkbun, deSEC and Bunny (OpsDesk never edits DNS), email-DNS and domain-expiry checks
 • Monitors and alerts with Windows notifications, tray icon and push/email channels
 • Security posture checks with fix recommendations, Proxmox VM/LXC overview, SFTP and S3 transfers
 • Optional passphrase-encrypted settings backup to OneDrive (desktop folder or Microsoft sign-in) or the Google Drive desktop folder, so your setup follows you to another PC

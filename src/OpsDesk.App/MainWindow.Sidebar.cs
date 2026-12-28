@@ -146,7 +146,7 @@ public sealed partial class MainWindow
         _addModuleDialogOpen = true;
         try
         {
-            var list = new StackPanel { Spacing = 8, MinWidth = 420 };
+            var list = new StackPanel { Spacing = 6, MinWidth = 380, Padding = new Thickness(0, 2, 18, 2) };
             var empty = new TextBlock { Text = "Every module is already in the sidebar.", Opacity = 0.7 };
 
             void Refill()
@@ -156,13 +156,13 @@ public sealed partial class MainWindow
                 if (addable.Count == 0) list.Children.Add(empty);
                 foreach (NavAddable a in addable)
                 {
-                    var row = new Grid { ColumnSpacing = 12 };
+                    var row = new Grid { ColumnSpacing = 14 };
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                    var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
                     text.Children.Add(new TextBlock { Text = a.Module.Group is null ? a.Module.Title : $"{a.Module.Group}: {a.Module.Title}", TextTrimming = TextTrimming.CharacterEllipsis });
                     text.Children.Add(new TextBlock { Text = a.Reason, FontSize = 12, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis });
-                    var pin = new Button { Content = "Pin" };
+                    var pin = new Button { Content = "Pin", MinWidth = 64, VerticalAlignment = VerticalAlignment.Center };
                     string id = a.Module.Id;
                     pin.Click += (_, _) =>
                     {
@@ -173,7 +173,11 @@ public sealed partial class MainWindow
                     Grid.SetColumn(pin, 1);
                     row.Children.Add(text);
                     row.Children.Add(pin);
-                    list.Children.Add(row);
+                    list.Children.Add(new Border
+                    {
+                        Style = (Style)Application.Current.Resources["RowBorderStyle"],
+                        Child = row
+                    });
                 }
             }
 
@@ -184,7 +188,13 @@ public sealed partial class MainWindow
                 Title = "Add module",
                 CloseButtonText = "Close",
                 DefaultButton = ContentDialogButton.Close,
-                Content = new ScrollViewer { Content = list, MaxHeight = 420, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+                Content = new ScrollViewer
+                {
+                    Content = list,
+                    MaxHeight = 420,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+                }
             };
             await DialogGate.ShowAsync(dialog);
         }

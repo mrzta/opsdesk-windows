@@ -13,6 +13,9 @@ internal static class RustCore
     private static nint AllocateUtf8(string? value)
         => Marshal.StringToCoTaskMemUTF8(value ?? string.Empty);
 
+    /// <summary>Keeps "not given" (null) apart from "given but empty".</summary>
+    private static nint AllocateOptional(string? value) => value is null ? nint.Zero : Marshal.StringToCoTaskMemUTF8(value);
+
     private static string ReadUtf8(nint value, string fallback)
     {
         if (value == nint.Zero)
@@ -102,7 +105,7 @@ internal static class RustCore
         public long SwapUsedBytes { get; init; }
         public double NetworkRxBytesPerSec { get; init; }
         public double NetworkTxBytesPerSec { get; init; }
-        public long UptimeSeconds { get; init; }
+        public double UptimeSeconds { get; init; }
         public bool IsStreaming { get; init; }
         public IReadOnlyList<DiskNative> Disks { get; init; } = [];
         public IReadOnlyList<RunningJobNative> RunningJobs { get; init; } = [];
@@ -289,7 +292,7 @@ internal static class RustCore
     [DllImport(LibraryName, EntryPoint = "opsdesk_tunnel_is_loopback", CallingConvention = CallingConvention.Cdecl)]
     private static extern int TunnelIsLoopbackNative(nint input);
     [DllImport(LibraryName, EntryPoint = "opsdesk_tunnel_bind_warning", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TunnelBindWarningNative(int direction, nint bind, int acknowledged);
+    private static extern nint TunnelBindWarningNative(int direction, nint bind);
     [DllImport(LibraryName, EntryPoint = "opsdesk_tunnel_validate", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint TunnelValidateNative(nint name, nint host, int direction, nint bind, int localPort, nint remote, int remotePort, nint scheme, nint path);
     [DllImport(LibraryName, EntryPoint = "opsdesk_tunnel_build_browser_url", CallingConvention = CallingConvention.Cdecl)]
@@ -669,6 +672,8 @@ internal static class RustCore
     private static extern nint DockerCrashSummaryNative(nint input);
     [DllImport(LibraryName, EntryPoint = "opsdesk_docker_quadlet_render", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint DockerQuadletRenderNative(nint input);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_docker_quadlet_problem", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint DockerQuadletProblemNative(nint input);
     [DllImport(LibraryName, EntryPoint = "opsdesk_docker_quadlet_validate", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint DockerQuadletValidateNative(nint staged, nint name, int rootless);
     [DllImport(LibraryName, EntryPoint = "opsdesk_docker_quadlet_install", CallingConvention = CallingConvention.Cdecl)]
@@ -740,7 +745,9 @@ internal static class RustCore
     [DllImport(LibraryName, EntryPoint = "opsdesk_parse_dns_host_probe", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint ParseDnsHostProbeNative(nint output, nint name, nint recordType);
     [DllImport(LibraryName, EntryPoint = "opsdesk_parse_dns_provider_json", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint ParseDnsProviderJsonNative(nint provider, nint kind, nint body);
+    private static extern nint ParseDnsProviderJsonNative(nint provider, nint kind, nint body, nint zoneName);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_parse_doh_response", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint ParseDohResponseNative(nint name, nint type, nint body);
     [DllImport(LibraryName, EntryPoint = "opsdesk_parse_dns_error", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint ParseDnsErrorNative(nint body);
 
@@ -782,11 +789,11 @@ internal static class RustCore
     [DllImport(LibraryName, EntryPoint = "opsdesk_retention_clamp", CallingConvention = CallingConvention.Cdecl)]
     private static extern int RetentionClampNative(int days);
     [DllImport(LibraryName, EntryPoint = "opsdesk_incident_tracker_new", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint IncidentTrackerNewNative(nint open);
+    private static extern IncidentTrackerHandle IncidentTrackerNewNative(nint open);
     [DllImport(LibraryName, EntryPoint = "opsdesk_incident_tracker_free", CallingConvention = CallingConvention.Cdecl)]
     private static extern void IncidentTrackerFreeNative(nint tracker);
     [DllImport(LibraryName, EntryPoint = "opsdesk_incident_tracker_apply", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint IncidentTrackerApplyNative(nint tracker, nint monitor, int vantage, int success, int skipped, int maintenance, int latency, nint message, long time);
+    private static extern nint IncidentTrackerApplyNative(IncidentTrackerHandle tracker, nint monitor, int vantage, int success, int skipped, int maintenance, int latency, nint message, long time);
     [DllImport(LibraryName, EntryPoint = "opsdesk_hostside_command", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint HostSideCommandNative(int kind, nint target, int port, int timeout, int follow, int head);
     [DllImport(LibraryName, EntryPoint = "opsdesk_hostside_parse", CallingConvention = CallingConvention.Cdecl)]
@@ -815,8 +822,8 @@ internal static class RustCore
     public static string? DockerComposeDown(string stack,string config) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config);try{return ReadNativeOptional(DockerComposeDownNative(s,c));}finally{Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
     public static string? DockerComposePull(string stack,string config) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config);try{return ReadNativeOptional(DockerComposePullNative(s,c));}finally{Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
     public static string? DockerComposePullRecreate(string stack,string config) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config);try{return ReadNativeOptional(DockerComposePullRecreateNative(s,c));}finally{Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
-    public static string? DockerComposeRestart(string stack,string config,string? service) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config),v=AllocateUtf8(service);try{return ReadNativeOptional(DockerComposeRestartNative(s,c,v));}finally{Marshal.FreeCoTaskMem(v);Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
-    public static string? DockerComposeLogs(string stack,string config,string? service,int tail) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config),v=AllocateUtf8(service);try{return ReadNativeOptional(DockerComposeLogsNative(s,c,v,tail));}finally{Marshal.FreeCoTaskMem(v);Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
+    public static string? DockerComposeRestart(string stack,string config,string? service) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config),v=AllocateOptional(service);try{return ReadNativeOptional(DockerComposeRestartNative(s,c,v));}finally{Marshal.FreeCoTaskMem(v);Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
+    public static string? DockerComposeLogs(string stack,string config,string? service,int tail) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config),v=AllocateOptional(service);try{return ReadNativeOptional(DockerComposeLogsNative(s,c,v,tail));}finally{Marshal.FreeCoTaskMem(v);Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
     public static string? DockerComposeServices(string stack,string config) { nint s=AllocateUtf8(stack),c=AllocateUtf8(config);try{return ReadNativeOptional(DockerComposeServicesNative(s,c));}finally{Marshal.FreeCoTaskMem(c);Marshal.FreeCoTaskMem(s);} }
     public static string? DockerComposeConfigCheck(string staged,string? project) { nint s=AllocateUtf8(staged),p=AllocateUtf8(project);try{return ReadNativeOptional(DockerComposeConfigCheckNative(s,p));}finally{Marshal.FreeCoTaskMem(p);Marshal.FreeCoTaskMem(s);} }
     public static string? DockerContainerInspect(string value) { nint i=AllocateUtf8(value);try{return ReadNativeOptional(DockerContainerInspectNative(i));}finally{Marshal.FreeCoTaskMem(i);} }
@@ -829,6 +836,8 @@ internal static class RustCore
     public static string DockerForensicsEnvMasked(string output) { nint i=AllocateUtf8(output);try{return ReadNative(DockerForensicsEnvMaskedNative(i));}finally{Marshal.FreeCoTaskMem(i);} }
     public static string DockerForensicsServices(string output) { nint i=AllocateUtf8(output);try{return ReadNative(DockerForensicsServicesNative(i));}finally{Marshal.FreeCoTaskMem(i);} }
     public static string? DockerCrashSummary(string report) { nint i=AllocateUtf8(report);try{return ReadNativeOptional(DockerCrashSummaryNative(i));}finally{Marshal.FreeCoTaskMem(i);} }
+    /// <summary>Why a unit cannot be written, or null when it is fine.</summary>
+    public static string? DockerQuadletProblem(string spec) { nint i=AllocateUtf8(spec);try{return ReadNativeOptional(DockerQuadletProblemNative(i));}finally{Marshal.FreeCoTaskMem(i);} }
     public static string? DockerQuadletRender(string spec) { nint i=AllocateUtf8(spec);try{return ReadNativeOptional(DockerQuadletRenderNative(i));}finally{Marshal.FreeCoTaskMem(i);} }
     public static string? DockerQuadletValidate(string staged,string name,bool rootless) { nint s=AllocateUtf8(staged),n=AllocateUtf8(name);try{return ReadNativeOptional(DockerQuadletValidateNative(s,n,rootless?1:0));}finally{Marshal.FreeCoTaskMem(n);Marshal.FreeCoTaskMem(s);} }
     public static string? DockerQuadletInstall(string staged,string spec,bool start) { nint s=AllocateUtf8(staged),v=AllocateUtf8(spec);try{return ReadNativeOptional(DockerQuadletInstallNative(s,v,start?1:0));}finally{Marshal.FreeCoTaskMem(v);Marshal.FreeCoTaskMem(s);} }
@@ -871,17 +880,12 @@ internal static class RustCore
         try { nint native=ParseDnsHostProbeNative(o,n,t); return native==nint.Zero?null:ReadNative(native); }
         finally { Marshal.FreeCoTaskMem(t);Marshal.FreeCoTaskMem(n);Marshal.FreeCoTaskMem(o); }
     }
-    public static string? ParseDnsProviderJson(string provider, string kind, string body)
+    /// <summary>Zones or records as a JSON array; null when the body is not what this provider returns.</summary>
+    public static string? ParseDnsProviderJson(string provider, string kind, string body, string? zoneName = null)
     {
-        nint p=AllocateUtf8(provider),k=AllocateUtf8(kind),b=AllocateUtf8(body);
-        try { nint native=ParseDnsProviderJsonNative(p,k,b); return native==nint.Zero?null:ReadNative(native); }
-        finally { Marshal.FreeCoTaskMem(b);Marshal.FreeCoTaskMem(k);Marshal.FreeCoTaskMem(p); }
-    }
-    public static string? ParseDnsProviderJson(string provider, string kind, string body, string? zoneId, string? zoneName)
-    {
-        nint p=AllocateUtf8(provider),k=AllocateUtf8(kind),b=AllocateUtf8(body);
-        try { nint native=ParseDnsProviderJsonNative(p,k,b); return native==nint.Zero?null:ReadNative(native); }
-        finally { Marshal.FreeCoTaskMem(b);Marshal.FreeCoTaskMem(k);Marshal.FreeCoTaskMem(p); }
+        nint p=AllocateUtf8(provider),k=AllocateUtf8(kind),b=AllocateUtf8(body),z=AllocateUtf8(zoneName);
+        try { return ReadNativeOptional(ParseDnsProviderJsonNative(p,k,b,z)); }
+        finally { Marshal.FreeCoTaskMem(z);Marshal.FreeCoTaskMem(b);Marshal.FreeCoTaskMem(k);Marshal.FreeCoTaskMem(p); }
     }
     public static string? ParseDnsError(string body)
     {
@@ -891,11 +895,11 @@ internal static class RustCore
     }
     public static string? ParseDohResponse(string name, string type, string body)
     {
-        nint n=AllocateUtf8(name),t=AllocateUtf8(type),b=AllocateUtf8(body),p=AllocateUtf8("doh"),k=AllocateUtf8("response");
-        try { nint native=ParseDnsProviderJsonNative(p,k,b); return native==nint.Zero?null:ReadNative(native); }
-        finally { Marshal.FreeCoTaskMem(k);Marshal.FreeCoTaskMem(p);Marshal.FreeCoTaskMem(b);Marshal.FreeCoTaskMem(t);Marshal.FreeCoTaskMem(n); }
+        nint n=AllocateUtf8(name),t=AllocateUtf8(type),b=AllocateUtf8(body);
+        try { return ReadNativeOptional(ParseDohResponseNative(n,t,b)); }
+        finally { Marshal.FreeCoTaskMem(b);Marshal.FreeCoTaskMem(t);Marshal.FreeCoTaskMem(n); }
     }
-    public static string? ParseDnsProviderXml(string provider, string operation, string body, string? zoneId = null, string? zoneName = null) => null;
+    // Not ported yet: null makes the callers use their C# parsers.
     public static string? ParseRdapBootstrap(string body) => null;
     public static string? ParseRdapResponse(string domain, string body) => null;
 
@@ -973,9 +977,8 @@ internal static class RustCore
     public static string MonitorFilterRetained(string input,long cutoff){nint i=AllocateUtf8(input);try{return ReadNative(MonitorFilterRetainedNative(i,cutoff));}finally{Marshal.FreeCoTaskMem(i);} }
     public static int RetentionClamp(int days)=>RetentionClampNative(days);
 
-    public static nint IncidentTrackerNew(string open){nint i=AllocateUtf8(open);try{return IncidentTrackerNewNative(i);}finally{Marshal.FreeCoTaskMem(i);} }
-    public static void IncidentTrackerFree(nint tracker)=>IncidentTrackerFreeNative(tracker);
-    public static string? IncidentTrackerApply(nint tracker,Guid monitor,int vantage,bool success,bool skipped,bool maintenance,int latency,string? message,long time)
+    public static IncidentTrackerHandle IncidentTrackerNew(string? open){nint i=AllocateUtf8(open);try{return IncidentTrackerNewNative(i);}finally{Marshal.FreeCoTaskMem(i);} }
+    public static string? IncidentTrackerApply(IncidentTrackerHandle tracker,Guid monitor,int vantage,bool success,bool skipped,bool maintenance,int latency,string? message,long time)
     {
         nint m=AllocateUtf8(monitor.ToString("D")),msg=AllocateUtf8(message);
         try { nint native=IncidentTrackerApplyNative(tracker,m,vantage,success?1:0,skipped?1:0,maintenance?1:0,latency,msg,time); if(native==nint.Zero)return null;try{return Marshal.PtrToStringUTF8(native);}finally{FreeStringNative(native);} }
@@ -1243,51 +1246,7 @@ internal static class RustCore
             if (native == nint.Zero) return false;
             try
             {
-                using JsonDocument doc = JsonDocument.Parse(Marshal.PtrToStringUTF8(native) ?? "{}");
-                JsonElement root = doc.RootElement;
-                List<DiskNative> disks = [];
-                if (root.TryGetProperty("disks", out JsonElement diskArray) && diskArray.ValueKind == JsonValueKind.Array)
-                    foreach (JsonElement d in diskArray.EnumerateArray())
-                        disks.Add(new DiskNative
-                        {
-                            FileSystem = d.TryGetProperty("file_system", out JsonElement fs) ? fs.GetString() ?? string.Empty : string.Empty,
-                            MountPoint = d.TryGetProperty("mount_point", out JsonElement mp) ? mp.GetString() ?? "/" : "/",
-                            TotalBytes = d.TryGetProperty("total_bytes", out JsonElement total) ? total.GetInt64() : 0,
-                            UsedBytes = d.TryGetProperty("used_bytes", out JsonElement used) ? used.GetInt64() : 0,
-                            AvailableBytes = d.TryGetProperty("available_bytes", out JsonElement available) ? available.GetInt64() : 0
-                        });
-                List<RunningJobNative> jobs = [];
-                if (root.TryGetProperty("running_jobs", out JsonElement jobArray) && jobArray.ValueKind == JsonValueKind.Array)
-                    foreach (JsonElement j in jobArray.EnumerateArray())
-                        jobs.Add(new RunningJobNative
-                        {
-                            Unit = j.TryGetProperty("unit", out JsonElement unit) ? unit.GetString() ?? string.Empty : string.Empty,
-                            Description = j.TryGetProperty("description", out JsonElement desc) ? desc.GetString() ?? string.Empty : string.Empty,
-                            ElapsedSeconds = j.TryGetProperty("elapsed_seconds", out JsonElement elapsed) ? elapsed.GetInt64() : 0
-                        });
-                metrics = new MetricsNative
-                {
-                    RemoteHostname = root.TryGetProperty("remote_hostname", out JsonElement host) ? host.GetString() ?? string.Empty : string.Empty,
-                    OsName = root.TryGetProperty("os_name", out JsonElement os) ? os.GetString() ?? "Linux" : "Linux",
-                    KernelVersion = root.TryGetProperty("kernel_version", out JsonElement kernel) ? kernel.GetString() ?? string.Empty : string.Empty,
-                    Architecture = root.TryGetProperty("architecture", out JsonElement arch) ? arch.GetString() ?? string.Empty : string.Empty,
-                    CpuCores = root.TryGetProperty("cpu_cores", out JsonElement cores) ? cores.GetInt32() : 0,
-                    CpuUsagePercent = root.TryGetProperty("cpu_usage_percent", out JsonElement cpu) ? cpu.GetDouble() : 0,
-                    LoadAverage1 = root.TryGetProperty("load_average1", out JsonElement l1) ? l1.GetDouble() : 0,
-                    LoadAverage5 = root.TryGetProperty("load_average5", out JsonElement l5) ? l5.GetDouble() : 0,
-                    LoadAverage15 = root.TryGetProperty("load_average15", out JsonElement l15) ? l15.GetDouble() : 0,
-                    MemoryTotalBytes = root.TryGetProperty("memory_total_bytes", out JsonElement mt) ? mt.GetInt64() : 0,
-                    MemoryUsedBytes = root.TryGetProperty("memory_used_bytes", out JsonElement mu) ? mu.GetInt64() : 0,
-                    MemoryAvailableBytes = root.TryGetProperty("memory_available_bytes", out JsonElement ma) ? ma.GetInt64() : 0,
-                    SwapTotalBytes = root.TryGetProperty("swap_total_bytes", out JsonElement st) ? st.GetInt64() : 0,
-                    SwapUsedBytes = root.TryGetProperty("swap_used_bytes", out JsonElement su) ? su.GetInt64() : 0,
-                    NetworkRxBytesPerSec = root.TryGetProperty("network_rx_bytes_per_sec", out JsonElement rx) ? rx.GetDouble() : 0,
-                    NetworkTxBytesPerSec = root.TryGetProperty("network_tx_bytes_per_sec", out JsonElement tx) ? tx.GetDouble() : 0,
-                    UptimeSeconds = root.TryGetProperty("uptime_seconds", out JsonElement uptime) ? uptime.GetInt64() : 0,
-                    Disks = disks,
-                    RunningJobs = jobs,
-                    IsStreaming = root.TryGetProperty("is_streaming", out JsonElement stream) && stream.ValueKind == JsonValueKind.True
-                };
+                metrics = ReadMetrics(native);
                 return true;
             }
             finally { FreeStringNative(native); }
@@ -1303,6 +1262,55 @@ internal static class RustCore
         try { return session != nint.Zero && MetricsStreamApplyInitNative(session, initPtr, noncePtr) == 0; }
         finally { Marshal.FreeCoTaskMem(noncePtr); Marshal.FreeCoTaskMem(initPtr); }
     }
+    private static MetricsNative ReadMetrics(nint native)
+    {
+        using JsonDocument doc = JsonDocument.Parse(Marshal.PtrToStringUTF8(native) ?? "{}");
+        JsonElement root = doc.RootElement;
+        List<DiskNative> disks = [];
+        if (root.TryGetProperty("disks", out JsonElement diskArray) && diskArray.ValueKind == JsonValueKind.Array)
+            foreach (JsonElement d in diskArray.EnumerateArray())
+                disks.Add(new DiskNative
+                {
+                    FileSystem = d.TryGetProperty("file_system", out JsonElement fs) ? fs.GetString() ?? string.Empty : string.Empty,
+                    MountPoint = d.TryGetProperty("mount_point", out JsonElement mp) ? mp.GetString() ?? "/" : "/",
+                    TotalBytes = d.TryGetProperty("total_bytes", out JsonElement total) ? total.GetInt64() : 0,
+                    UsedBytes = d.TryGetProperty("used_bytes", out JsonElement used) ? used.GetInt64() : 0,
+                    AvailableBytes = d.TryGetProperty("available_bytes", out JsonElement available) ? available.GetInt64() : 0
+                });
+        List<RunningJobNative> jobs = [];
+        if (root.TryGetProperty("running_jobs", out JsonElement jobArray) && jobArray.ValueKind == JsonValueKind.Array)
+            foreach (JsonElement j in jobArray.EnumerateArray())
+                jobs.Add(new RunningJobNative
+                {
+                    Unit = j.TryGetProperty("unit", out JsonElement unit) ? unit.GetString() ?? string.Empty : string.Empty,
+                    Description = j.TryGetProperty("description", out JsonElement desc) ? desc.GetString() ?? string.Empty : string.Empty,
+                    ElapsedSeconds = j.TryGetProperty("elapsed_seconds", out JsonElement elapsed) ? elapsed.GetInt64() : 0
+                });
+        return new MetricsNative
+        {
+            RemoteHostname = root.TryGetProperty("remote_hostname", out JsonElement host) ? host.GetString() ?? string.Empty : string.Empty,
+            OsName = root.TryGetProperty("os_name", out JsonElement os) ? os.GetString() ?? "Linux" : "Linux",
+            KernelVersion = root.TryGetProperty("kernel_version", out JsonElement kernel) ? kernel.GetString() ?? string.Empty : string.Empty,
+            Architecture = root.TryGetProperty("architecture", out JsonElement arch) ? arch.GetString() ?? string.Empty : string.Empty,
+            CpuCores = root.TryGetProperty("cpu_cores", out JsonElement cores) ? cores.GetInt32() : 0,
+            CpuUsagePercent = root.TryGetProperty("cpu_usage_percent", out JsonElement cpu) ? cpu.GetDouble() : 0,
+            LoadAverage1 = root.TryGetProperty("load_average1", out JsonElement l1) ? l1.GetDouble() : 0,
+            LoadAverage5 = root.TryGetProperty("load_average5", out JsonElement l5) ? l5.GetDouble() : 0,
+            LoadAverage15 = root.TryGetProperty("load_average15", out JsonElement l15) ? l15.GetDouble() : 0,
+            MemoryTotalBytes = root.TryGetProperty("memory_total_bytes", out JsonElement mt) ? mt.GetInt64() : 0,
+            MemoryUsedBytes = root.TryGetProperty("memory_used_bytes", out JsonElement mu) ? mu.GetInt64() : 0,
+            MemoryAvailableBytes = root.TryGetProperty("memory_available_bytes", out JsonElement ma) ? ma.GetInt64() : 0,
+            SwapTotalBytes = root.TryGetProperty("swap_total_bytes", out JsonElement st) ? st.GetInt64() : 0,
+            SwapUsedBytes = root.TryGetProperty("swap_used_bytes", out JsonElement su) ? su.GetInt64() : 0,
+            NetworkRxBytesPerSec = root.TryGetProperty("network_rx_bytes_per_sec", out JsonElement rx) ? rx.GetDouble() : 0,
+            NetworkTxBytesPerSec = root.TryGetProperty("network_tx_bytes_per_sec", out JsonElement tx) ? tx.GetDouble() : 0,
+            UptimeSeconds = root.TryGetProperty("uptime_seconds", out JsonElement uptime) ? uptime.GetDouble() : 0,
+            Disks = disks,
+            RunningJobs = jobs,
+            IsStreaming = root.TryGetProperty("is_streaming", out JsonElement stream) && stream.ValueKind == JsonValueKind.True
+        };
+    }
+
     public static bool TryParseMetricsFrame(nint session, string frame, string? nonce, DateTimeOffset now, out MetricsNative metrics)
     {
         metrics = new MetricsNative();
@@ -1313,19 +1321,7 @@ internal static class RustCore
             if (native == nint.Zero) return false;
             try
             {
-                using JsonDocument doc = JsonDocument.Parse(Marshal.PtrToStringUTF8(native) ?? "{}");
-                JsonElement root = doc.RootElement;
-                metrics = new MetricsNative
-                {
-                    RemoteHostname = root.TryGetProperty("remote_hostname", out JsonElement host) ? host.GetString() ?? string.Empty : string.Empty,
-                    OsName = root.TryGetProperty("os_name", out JsonElement os) ? os.GetString() ?? "Linux" : "Linux",
-                    CpuCores = root.TryGetProperty("cpu_cores", out JsonElement cores) ? cores.GetInt32() : 0,
-                    CpuUsagePercent = root.TryGetProperty("cpu_usage_percent", out JsonElement cpu) ? cpu.GetDouble() : 0,
-                    MemoryTotalBytes = root.TryGetProperty("memory_total_bytes", out JsonElement mt) ? mt.GetInt64() : 0,
-                    MemoryUsedBytes = root.TryGetProperty("memory_used_bytes", out JsonElement mu) ? mu.GetInt64() : 0,
-                    MemoryAvailableBytes = root.TryGetProperty("memory_available_bytes", out JsonElement ma) ? ma.GetInt64() : 0,
-                    IsStreaming = true
-                };
+                metrics = ReadMetrics(native);
                 return true;
             }
             finally { FreeStringNative(native); }
@@ -1355,12 +1351,12 @@ internal static class RustCore
         try { return TunnelIsLoopbackNative(input) != 0; }
         finally { Marshal.FreeCoTaskMem(input); }
     }
-    public static string? TunnelBindWarning(int direction, string bind, bool acknowledged)
+    public static string? TunnelBindWarning(int direction, string bind)
     {
         nint input = Utf8(bind);
         try
         {
-            nint native = TunnelBindWarningNative(direction, input, acknowledged ? 1 : 0);
+            nint native = TunnelBindWarningNative(direction, input);
             if (native == nint.Zero) return null;
             try { string value = Marshal.PtrToStringUTF8(native) ?? string.Empty; return string.IsNullOrEmpty(value) ? null : value; }
             finally { FreeStringNative(native); }
@@ -1545,37 +1541,122 @@ internal static class RustCore
 
     public sealed record MonitorNativeTransition(int Status, int Failures, long? DownSinceTicks, long LastCheckTicks, int Transition);
 
-    public static nint AlertEngineNew(int mode) => nint.Zero;
-    public static void AlertEngineSetReminder(nint native, long ticks) { }
-    public static string AlertEngineEvaluate(nint native, string hostName, Guid hostId, long timeTicks, bool online, double cpu, double memory, double disk, double load, string rulesJson) => "[]";
-    public static void AlertEngineRemoveHost(nint native, Guid hostId) { }
-    public static bool AlertEngineIsActive(nint native, Guid ruleId, Guid hostId) => false;
-    public static bool AlertEngineIsRuleActive(nint native, Guid ruleId) => false;
-    public static int AlertEngineActiveCount(nint native) => 0;
-    public static void AlertEngineFree(nint native) { }
-    public static nint NotificationPolicyNew() => nint.Zero;
-    public static string NotificationPolicyDecide(nint native, string eventJson, string settingsJson, long nowTicks, int localHour) => "{}";
-    public static void NotificationPolicyFree(nint native) { }
-    public static bool InQuietHours(int hour, int start, int end)
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_new", CallingConvention = CallingConvention.Cdecl)]
+    private static extern AlertEngineHandle AlertEngineNewNative(long reminderTicks);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_free", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void AlertEngineFreeNative(nint engine);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_set_reminder", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void AlertEngineSetReminderNative(AlertEngineHandle engine, long ticks);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_evaluate", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint AlertEngineEvaluateNative(AlertEngineHandle engine, nint hostName, nint hostId, long timeTicks, int online, double cpu, double memory, double disk, double load, nint rules);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_remove_host", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void AlertEngineRemoveHostNative(AlertEngineHandle engine, nint hostId);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_is_active", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int AlertEngineIsActiveNative(AlertEngineHandle engine, nint ruleId, nint hostId);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_is_rule_active", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int AlertEngineIsRuleActiveNative(AlertEngineHandle engine, nint ruleId);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_alert_engine_active_count", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int AlertEngineActiveCountNative(AlertEngineHandle engine);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_notification_policy_new", CallingConvention = CallingConvention.Cdecl)]
+    private static extern NotificationPolicyHandle NotificationPolicyNewNative();
+    [DllImport(LibraryName, EntryPoint = "opsdesk_notification_policy_free", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void NotificationPolicyFreeNative(nint policy);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_notification_policy_decide", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint NotificationPolicyDecideNative(NotificationPolicyHandle policy, nint eventJson, nint settingsJson, long nowTicks, int localHour);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_in_quiet_hours", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int InQuietHoursNative(int hour, int start, int end);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_webhook_detect", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int WebhookDetectNative(nint url);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_webhook_request", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint WebhookRequestNative(nint url, nint message);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_notification_channel_request", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint NotificationChannelRequestNative(int kind, nint url, nint target, nint token, nint message, nint transactionId);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_service_import_parse", CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint ServiceImportParseNative(nint output, nint hostAddress);
+
+    /// <summary>Owns a Rust alert engine; the runtime keeps it alive during calls and frees it once.</summary>
+    public sealed class AlertEngineHandle() : SafeHandle(nint.Zero, ownsHandle: true)
     {
-        if (start == end) return false;
-        return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+        public override bool IsInvalid => handle == nint.Zero;
+        protected override bool ReleaseHandle() { AlertEngineFreeNative(handle); return true; }
     }
+
+    public sealed class IncidentTrackerHandle() : SafeHandle(nint.Zero, ownsHandle: true)
+    {
+        public override bool IsInvalid => handle == nint.Zero;
+        protected override bool ReleaseHandle() { IncidentTrackerFreeNative(handle); return true; }
+    }
+
+    public sealed class NotificationPolicyHandle() : SafeHandle(nint.Zero, ownsHandle: true)
+    {
+        public override bool IsInvalid => handle == nint.Zero;
+        protected override bool ReleaseHandle() { NotificationPolicyFreeNative(handle); return true; }
+    }
+
+    private static string Require(nint native, string operation) =>
+        ReadNativeOptional(native) ?? throw new InvalidOperationException($"The Rust core rejected the input for {operation}.");
+
+    public static AlertEngineHandle AlertEngineNew() => AlertEngineNewNative(0);
+    public static void AlertEngineSetReminder(AlertEngineHandle engine, long ticks) => AlertEngineSetReminderNative(engine, ticks);
+    public static string AlertEngineEvaluate(AlertEngineHandle engine, string hostName, Guid hostId, long timeTicks, bool online, double cpu, double memory, double disk, double load, string rulesJson)
+    {
+        nint name = AllocateUtf8(hostName), host = AllocateUtf8(hostId.ToString("D")), rules = AllocateUtf8(rulesJson);
+        try { return Require(AlertEngineEvaluateNative(engine, name, host, timeTicks, online ? 1 : 0, cpu, memory, disk, load, rules), "alert evaluation"); }
+        finally { Marshal.FreeCoTaskMem(rules); Marshal.FreeCoTaskMem(host); Marshal.FreeCoTaskMem(name); }
+    }
+    public static void AlertEngineRemoveHost(AlertEngineHandle engine, Guid hostId)
+    {
+        nint host = AllocateUtf8(hostId.ToString("D"));
+        try { AlertEngineRemoveHostNative(engine, host); }
+        finally { Marshal.FreeCoTaskMem(host); }
+    }
+    public static bool AlertEngineIsActive(AlertEngineHandle engine, Guid ruleId, Guid hostId)
+    {
+        nint rule = AllocateUtf8(ruleId.ToString("D")), host = AllocateUtf8(hostId.ToString("D"));
+        try { return AlertEngineIsActiveNative(engine, rule, host) != 0; }
+        finally { Marshal.FreeCoTaskMem(host); Marshal.FreeCoTaskMem(rule); }
+    }
+    public static bool AlertEngineIsRuleActive(AlertEngineHandle engine, Guid ruleId)
+    {
+        nint rule = AllocateUtf8(ruleId.ToString("D"));
+        try { return AlertEngineIsRuleActiveNative(engine, rule) != 0; }
+        finally { Marshal.FreeCoTaskMem(rule); }
+    }
+    public static int AlertEngineActiveCount(AlertEngineHandle engine) => AlertEngineActiveCountNative(engine);
+
+    public static NotificationPolicyHandle NotificationPolicyNew() => NotificationPolicyNewNative();
+    public static string NotificationPolicyDecide(NotificationPolicyHandle policy, string eventJson, string settingsJson, long nowTicks, int localHour)
+    {
+        nint e = AllocateUtf8(eventJson), s = AllocateUtf8(settingsJson);
+        try { return Require(NotificationPolicyDecideNative(policy, e, s, nowTicks, localHour), "the notification policy"); }
+        finally { Marshal.FreeCoTaskMem(s); Marshal.FreeCoTaskMem(e); }
+    }
+    public static bool InQuietHours(int hour, int start, int end) => InQuietHoursNative(hour, start, end) != 0;
+
     public static int WebhookDetect(string url)
     {
-        string lower = url.ToLowerInvariant();
-        if (lower.Contains("ntfy")) return 1;
-        if (lower.Contains("gotify")) return 2;
-        if (lower.Contains("telegram")) return 3;
-        if (lower.Contains("pushover")) return 4;
-        if (lower.Contains("hooks.slack.com")) return 5;
-        if (lower.Contains("discord")) return 6;
-        return 7;
+        nint u = AllocateUtf8(url);
+        try { return WebhookDetectNative(u); }
+        finally { Marshal.FreeCoTaskMem(u); }
     }
-    public static string? WebhookRequest(string url, string message) => "{}";
-    public static string? NotificationChannelRequest(int kind, string url, string? target, string token, string message, string transactionId) => "{}";
-
-    public static string ServiceImportParse(string output, string hostAddress) => "[]";
+    public static string WebhookRequest(string url, string message)
+    {
+        nint u = AllocateUtf8(url), m = AllocateUtf8(message);
+        try { return Require(WebhookRequestNative(u, m), "a webhook request"); }
+        finally { Marshal.FreeCoTaskMem(m); Marshal.FreeCoTaskMem(u); }
+    }
+    public static string NotificationChannelRequest(int kind, string? url, string? target, string? token, string message, string transactionId)
+    {
+        nint u = AllocateUtf8(url), t = AllocateUtf8(target), k = AllocateUtf8(token), m = AllocateUtf8(message), x = AllocateUtf8(transactionId);
+        try { return Require(NotificationChannelRequestNative(kind, u, t, k, m, x), "a notification request"); }
+        finally { Marshal.FreeCoTaskMem(x); Marshal.FreeCoTaskMem(m); Marshal.FreeCoTaskMem(k); Marshal.FreeCoTaskMem(t); Marshal.FreeCoTaskMem(u); }
+    }
+    public static string ServiceImportParse(string output, string hostAddress)
+    {
+        nint o = AllocateUtf8(output), h = AllocateUtf8(hostAddress);
+        try { return Require(ServiceImportParseNative(o, h), "service import"); }
+        finally { Marshal.FreeCoTaskMem(h); Marshal.FreeCoTaskMem(o); }
+    }
 
     public static string Elevate(string command, int mode)
     {
@@ -1641,7 +1722,7 @@ internal static class RustCore
         try
         {
             nint native = K8sParseNative(kindNative, inputNative, optionsNative);
-            if (native == nint.Zero) return [];
+            if (native == nint.Zero) throw new InvalidOperationException($"The Rust core has no Kubernetes parser named {kind}.");
             try
             {
                 string json = Marshal.PtrToStringUTF8(native) ?? "[]";

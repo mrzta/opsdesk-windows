@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Dns;
 
@@ -35,6 +36,9 @@ public static class DnsNames
     /// <summary>Lowercases and validates a DNS name (not an IP literal).</summary>
     public static string ValidateDomain(string? value, string label = "Domain")
     {
+        if (RustCore.TryNormalizeDnsName(value, out string nativeName))
+            return nativeName;
+
         string name = (value ?? "").Trim().TrimEnd('.').ToLowerInvariant();
         if (name.Length == 0 || name.Length > 253 || IPAddress.TryParse(name, out _) || !DomainRx.IsMatch(name))
             throw new ArgumentException($"{label} is not a valid DNS name.", nameof(value));

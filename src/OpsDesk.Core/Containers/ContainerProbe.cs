@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Containers;
 
@@ -9,138 +11,94 @@ namespace OpsDesk.Core.Containers;
 /// </summary>
 public static partial class ContainerProbe
 {
-    public static readonly string Inventory = Lf("""
-        E=docker
-        if ! command -v docker >/dev/null 2>&1; then
-          if command -v podman >/dev/null 2>&1; then E=podman; else echo "@@ENGINE|none|$(id -un)|$(id -u)"; exit 0; fi
-        fi
-        echo "@@ENGINE|$E|$(id -un)|$(id -u)"
-        echo "@@HOST|$(nproc 2>/dev/null || echo 1)|$(awk '/^MemTotal/{print $2*1024}' /proc/meminfo 2>/dev/null)"
-        ids=$($E ps -aq --no-trunc 2>&1 </dev/null); rc=$?
-        if [ $rc -ne 0 ]; then printf '@@ERR|%s\n' "$(printf '%s' "$ids" | tr '\n|' '  ' | cut -c1-300)"; exit 0; fi
-        if [ -n "$ids" ]; then
-          # Raw JSON, not --format: Docker 29 templates fail a whole container on any missing field (no healthcheck, bind mounts).
-          echo "@@JSON-BEGIN"
-          printf '%s\n' "$ids" | xargs $E inspect 2>/dev/null
-          echo "@@JSON-END"
-          [ "$E" = podman ] && $E ps -a --no-trunc --format '@@POD|{{.ID}}|{{.PodName}}' 2>/dev/null </dev/null
-        fi
-        $E stats --no-stream --no-trunc --format '@@S|{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}|{{.BlockIO}}|{{.PIDs}}' 2>/dev/null </dev/null
-        $E image ls -q --no-trunc 2>/dev/null </dev/null | sort -u | xargs -r $E image inspect --format '@@I|{{.Id}}|{{.Size}}|{{.Created}}|{{join .RepoTags ","}}|{{join .RepoDigests ","}}' 2>/dev/null
-        $E volume ls -q 2>/dev/null </dev/null | xargs -r $E volume inspect --format '@@V|{{.Name}}|{{.Driver}}|{{.Mountpoint}}' 2>/dev/null
-        if [ "$E" = podman ]; then
-          nfmt='@@N|{{.Name}}|{{.Driver}}||{{range .Subnets}}{{.Subnet}} {{end}}'
-        else
-          nfmt='@@N|{{.Name}}|{{.Driver}}|{{.Scope}}|{{range .IPAM.Config}}{{.Subnet}} {{end}}'
-        fi
-        $E network ls -q 2>/dev/null </dev/null | xargs -r $E network inspect --format "$nfmt" 2>/dev/null
-        """);
+    public static readonly string Inventory = RustCore.ContainerInventoryScript;
 
     /// <summary>Slower than the inventory (walks every volume), so it runs on demand: disk usage per category and per-volume sizes.</summary>
-    public static readonly string DiskScan = Lf("""
-        E=docker
-        command -v docker >/dev/null 2>&1 || { command -v podman >/dev/null 2>&1 && E=podman; }
-        $E system df --format '@@DF|{{.Type}}|{{.TotalCount}}|{{.Active}}|{{.Size}}|{{.Reclaimable}}' 2>/dev/null </dev/null
-        $E system df -v 2>/dev/null </dev/null | awk '/^Local Volumes space usage/{f=1;next} f&&/^$/{f=0} f&&NF>=3&&$1!="VOLUME"{print "@@VS|"$1"|"$2"|"$3}'
-        """);
+    public static readonly string DiskScan = RustCore.ContainerDiskScript;
 
     private static string Lf(string s) => s.Replace("\r\n", "\n");
 
     public static ContainerInventory Parse(string? output, string? stdErr, DateTimeOffset now)
     {
-        string text = output ?? "";
-        if (text.Length > 16_000_000) text = text[..16_000_000];
-        string json = "";
-        int jb = text.IndexOf("@@JSON-BEGIN", StringComparison.Ordinal);
-        if (jb >= 0)
+        string native = RustCore.ContainerParseInventory(output ?? "", stdErr);
+        using JsonDocument doc = JsonDocument.Parse(native);
+        JsonElement r = doc.RootElement;
+        ContainerRuntime runtime = r.GetProperty("runtime").GetString() switch
         {
-            int start = text.IndexOf('\n', jb);
-            int je = text.IndexOf("@@JSON-END", jb, StringComparison.Ordinal);
-            if (start >= 0)
-            {
-                int end = je >= 0 ? je : text.Length;
-                if (end > start) json = text[start..end];
-                text = text[..jb] + (je >= 0 ? text[je..] : "");
-            }
-        }
-
-        var pods = new Dictionary<string, string>(StringComparer.Ordinal);
-        var runtime = ContainerRuntime.None;
-        string user = "";
-        bool root = false;
-        var host = new HostResources(1, 0);
-        string? err = null;
-        bool sawEngine = false;
-        var containers = new List<ContainerInfo>();
-        var stats = new List<ContainerStat>();
-        var images = new List<ImageInfo>();
-        var volumes = new List<VolumeInfo>();
-        var networks = new List<NetworkInfo>();
-
-        foreach (string raw in text.Split('\n').Take(60_000))
+            "docker" => ContainerRuntime.Docker,
+            "podman" => ContainerRuntime.Podman,
+            _ => ContainerRuntime.None
+        };
+        var hostJson = r.GetProperty("host");
+        var host = new HostResources(hostJson.GetProperty("cores").GetInt32(), hostJson.GetProperty("mem_total_bytes").GetInt64());
+        InventoryError error = r.GetProperty("error").GetString() switch
         {
-            string line = raw.TrimEnd('\r');
-            if (!line.StartsWith("@@", StringComparison.Ordinal)) continue;
-            string[] f = line.Split('|');
-            switch (f[0])
+            "not_installed" => InventoryError.NotInstalled,
+            "needs_elevation" => InventoryError.NeedsElevation,
+            "daemon_down" => InventoryError.DaemonDown,
+            "other" => InventoryError.Other,
+            _ => InventoryError.None
+        };
+        var containers = r.GetProperty("containers").EnumerateArray().Select(ParseNativeContainer).ToList();
+        var stats = r.GetProperty("stats").EnumerateArray().Select(i => new ContainerStat(
+            i.GetProperty("id").GetString() ?? "", i.GetProperty("cpu_percent").GetDouble(),
+            i.GetProperty("mem_bytes").GetInt64(), i.GetProperty("net_rx_bytes").GetInt64(),
+            i.GetProperty("net_tx_bytes").GetInt64(), i.GetProperty("block_read_bytes").GetInt64(),
+            i.GetProperty("block_write_bytes").GetInt64(), i.GetProperty("pids").GetInt32())).ToList();
+        var images = r.GetProperty("images").EnumerateArray().Select(i => new ImageInfo(
+            i.GetProperty("id").GetString() ?? "", i.GetProperty("size_bytes").GetInt64(),
+            Time(i.GetProperty("created").GetString() ?? ""),
+            i.GetProperty("tags").EnumerateArray().Select(t => t.GetString() ?? "").ToList(),
+            i.GetProperty("digests").EnumerateArray().Select(d => d.GetString() ?? "").ToList())).ToList();
+        var volumes = r.GetProperty("volumes").EnumerateArray().Select(i => new VolumeInfo(
+            i.GetProperty("name").GetString() ?? "", i.GetProperty("driver").GetString() ?? "",
+            i.GetProperty("mountpoint").GetString() ?? "")).ToList();
+        var networks = r.GetProperty("networks").EnumerateArray().Select(i => new NetworkInfo(
+            i.GetProperty("name").GetString() ?? "", i.GetProperty("driver").GetString() ?? "",
+            i.GetProperty("scope").GetString() ?? "",
+            i.GetProperty("subnets").EnumerateArray().Select(s => s.GetString() ?? "").ToList())).ToList();
+        return new ContainerInventory(runtime, r.GetProperty("user").GetString() ?? "",
+            r.GetProperty("root").GetBoolean(), error, r.GetProperty("error_text").GetString() ?? "",
+            host, containers, stats, images, volumes, networks, now);
+    }
+
+    private static ContainerInfo ParseNativeContainer(JsonElement i)
+    {
+        var ports = i.GetProperty("ports").EnumerateArray().Select(p => new PortMapping(
+            p.GetProperty("host_ip").GetString() ?? "0.0.0.0",
+            p.GetProperty("host_port").GetInt32(),
+            p.GetProperty("container_port").GetInt32(),
+            p.GetProperty("proto").GetString() ?? "tcp")).ToList();
+        var networks = i.GetProperty("networks").EnumerateArray().Select(n => n.GetString() ?? "").ToList();
+        var mounts = i.GetProperty("mounts").EnumerateArray().Select(m => new MountInfo(
+            m.GetProperty("type").GetString() ?? "bind",
+            m.GetProperty("source").GetString() ?? "",
+            m.GetProperty("destination").GetString() ?? "")).ToList();
+        return new ContainerInfo(
+            i.GetProperty("id").GetString() ?? "",
+            i.GetProperty("name").GetString() ?? "",
+            i.GetProperty("image").GetString() ?? "",
+            i.GetProperty("image_id").GetString() ?? "",
+            State(i.GetProperty("state").GetString() ?? ""),
+            i.GetProperty("health").GetString() switch
             {
-                case "@@ENGINE" when f.Length >= 4:
-                    sawEngine = true;
-                    runtime = f[1] switch { "docker" => ContainerRuntime.Docker, "podman" => ContainerRuntime.Podman, _ => ContainerRuntime.None };
-                    user = f[2];
-                    root = f[3] == "0";
-                    break;
-                case "@@HOST" when f.Length >= 3:
-                    host = new HostResources(Math.Max(1, Int(f[1], 1)), Math.Max(0, Long(f[2])));
-                    break;
-                case "@@ERR":
-                    err = f.Length > 1 ? string.Join('|', f.Skip(1)) : "engine query failed";
-                    break;
-                case "@@C" when f.Length >= 21 && ParseContainer(f) is { } c:
-                    containers.Add(c);
-                    break;
-                case "@@POD" when f.Length >= 3 && f[1].Length > 0:
-                    pods[f[1]] = ContainerFormat.Clean(f[2]);
-                    break;
-                case "@@S" when f.Length >= 7:
-                    stats.Add(ParseStat(f));
-                    break;
-                case "@@I" when f.Length >= 6:
-                    images.Add(new ImageInfo(ContainerFormat.StripSha(f[1]), Long(f[2]), Time(f[3]), SplitList(f[4]), SplitList(f[5])));
-                    break;
-                case "@@V" when f.Length >= 4:
-                    volumes.Add(new VolumeInfo(f[1], f[2], f[3]));
-                    break;
-                case "@@N" when f.Length >= 5:
-                    networks.Add(new NetworkInfo(f[1], f[2], f[3], f[4].Split(' ', StringSplitOptions.RemoveEmptyEntries)));
-                    break;
-            }
-        }
-
-        if (!sawEngine)
-            return ContainerInventory.Empty with
-            {
-                Error = InventoryError.Other,
-                ErrorText = string.IsNullOrWhiteSpace(stdErr) ? "No answer from the host." : stdErr.Trim(),
-                CapturedAt = now
-            };
-
-        if (runtime == ContainerRuntime.None)
-            return ContainerInventory.Empty with { Error = InventoryError.NotInstalled, ErrorText = "Docker or Podman is not installed.", User = user, CapturedAt = now };
-
-        if (err is not null)
-            return new ContainerInventory(runtime, user, root, Classify(err), err, host, [], [], [], [], [], now);
-
-        if (json.Length > 0)
-        {
-            var seen = new HashSet<string>(containers.Select(c => c.Id), StringComparer.Ordinal);
-            foreach (ContainerInfo c in ContainerInspectJson.Parse(json, pods))
-                if (seen.Add(c.Id)) containers.Add(c);
-        }
-
-        // Images are keyed by ID, so one image with many tags counts once.
-        List<ImageInfo> unique = images.GroupBy(i => i.Id).Select(g => g.First()).ToList();
-        return new ContainerInventory(runtime, user, root, InventoryError.None, "", host, containers, stats, unique, volumes, networks, now);
+                "healthy" => ContainerHealth.Healthy,
+                "unhealthy" => ContainerHealth.Unhealthy,
+                "starting" => ContainerHealth.Starting,
+                _ => ContainerHealth.None
+            },
+            i.GetProperty("exit_code").GetInt32(),
+            i.GetProperty("oom_killed").GetBoolean(),
+            i.GetProperty("restart_count").GetInt32(),
+            Time(i.GetProperty("started_at").GetString() ?? ""),
+            Time(i.GetProperty("finished_at").GetString() ?? ""),
+            i.GetProperty("restart_policy").GetString() ?? "",
+            i.GetProperty("project").GetString() ?? "",
+            i.GetProperty("service").GetString() ?? "",
+            i.GetProperty("working_dir").GetString() ?? "",
+            i.GetProperty("config_files").GetString() ?? "",
+            ports, networks, mounts,
+            i.GetProperty("mem_limit_bytes").GetInt64());
     }
 
     public static InventoryError Classify(string error)
@@ -156,17 +114,16 @@ public static partial class ContainerProbe
 
     public static DiskUsageScan ParseDisk(string? output)
     {
-        var cats = new List<DiskCategory>();
-        var vols = new List<VolumeInfo>();
-        foreach (string raw in (output ?? "").Split('\n'))
-        {
-            string[] f = raw.TrimEnd('\r').Split('|');
-            if (f[0] == "@@DF" && f.Length >= 6)
-                cats.Add(new DiskCategory(f[1], Int(f[2], 0), Int(f[3], 0), ContainerFormat.ParseBytes(f[4]), ContainerFormat.ParseBytes(ReclaimableToken(f[5]))));
-            else if (f[0] == "@@VS" && f.Length >= 4)
-                vols.Add(new VolumeInfo(f[1], "", "", ContainerFormat.ParseBytes(f[3]), Int(f[2], 0)));
-        }
-
+        string native = RustCore.ContainerParseDisk(output ?? "");
+        using JsonDocument doc = JsonDocument.Parse(native);
+        JsonElement r = doc.RootElement;
+        var cats = r.GetProperty("categories").EnumerateArray().Select(i => new DiskCategory(
+            i.GetProperty("type").GetString() ?? "", i.GetProperty("total").GetInt32(),
+            i.GetProperty("active").GetInt32(), i.GetProperty("size_bytes").GetInt64(),
+            i.GetProperty("reclaimable_bytes").GetInt64())).ToList();
+        var vols = r.GetProperty("volumes").EnumerateArray().Select(i => new VolumeInfo(
+            i.GetProperty("name").GetString() ?? "", "", "",
+            i.GetProperty("size_bytes").GetInt64(), i.GetProperty("links").GetInt32())).ToList();
         return new DiskUsageScan(cats, vols);
     }
 
@@ -198,24 +155,32 @@ public static partial class ContainerProbe
         return (ContainerFormat.ParseBytes(p[0]), p.Length > 1 ? ContainerFormat.ParseBytes(p[1]) : 0);
     }
 
-    public static ContainerRunState State(string s) => s.Trim().ToLowerInvariant() switch
+    public static ContainerRunState State(string s)
     {
-        "running" => ContainerRunState.Running,
-        "exited" or "stopped" => ContainerRunState.Exited,
-        "restarting" => ContainerRunState.Restarting,
-        "paused" => ContainerRunState.Paused,
-        "created" or "configured" => ContainerRunState.Created,
-        "dead" or "removing" => ContainerRunState.Dead,
-        _ => ContainerRunState.Unknown
-    };
+        string state = RustCore.ContainerState(s) ?? "unknown";
+        return state switch
+        {
+            "running" => ContainerRunState.Running,
+            "exited" => ContainerRunState.Exited,
+            "restarting" => ContainerRunState.Restarting,
+            "paused" => ContainerRunState.Paused,
+            "created" => ContainerRunState.Created,
+            "dead" => ContainerRunState.Dead,
+            _ => ContainerRunState.Unknown
+        };
+    }
 
-    private static ContainerHealth Health(string s) => s.Trim().ToLowerInvariant() switch
+    private static ContainerHealth Health(string s)
     {
-        "healthy" => ContainerHealth.Healthy,
-        "unhealthy" => ContainerHealth.Unhealthy,
-        "starting" => ContainerHealth.Starting,
-        _ => ContainerHealth.None
-    };
+        string health = RustCore.ContainerHealth(s) ?? "none";
+        return health switch
+        {
+            "healthy" => ContainerHealth.Healthy,
+            "unhealthy" => ContainerHealth.Unhealthy,
+            "starting" => ContainerHealth.Starting,
+            _ => ContainerHealth.None
+        };
+    }
 
     private static List<PortMapping> Ports(string s)
     {

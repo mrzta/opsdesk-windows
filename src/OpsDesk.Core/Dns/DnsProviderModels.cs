@@ -5,15 +5,15 @@ using OpsDesk.Core.Storage;
 
 namespace OpsDesk.Core.Dns;
 
+/// <summary>Saved as a number in dns-providers.json: never renumber or reuse a value. 1 is retired.</summary>
 public enum DnsProviderKind
 {
-    Cloudflare,
-    Route53,
-    Hetzner,
-    Porkbun,
-    Desec,
-    DigitalOcean,
-    Bunny
+    Cloudflare = 0,
+    Hetzner = 2,
+    Porkbun = 3,
+    Desec = 4,
+    DigitalOcean = 5,
+    Bunny = 6
 }
 
 /// <summary>One zone from a read-only provider inventory.</summary>
@@ -45,25 +45,6 @@ public sealed record DnsRecordInfo(
     int? Weight = null)
 {
     public bool IsWebHost => Type is "A" or "AAAA" or "CNAME" && !Name.StartsWith('*');
-
-    /// <summary>Route 53 alias DNS target, normalized without a trailing dot.</summary>
-    public string? AliasTarget { get; init; }
-    /// <summary>Hosted zone id that owns a Route 53 alias target.</summary>
-    public string? AliasHostedZoneId { get; init; }
-    /// <summary>Route 53 alias health-check behavior; null when this is not an alias.</summary>
-    public bool? AliasEvaluateTargetHealth { get; init; }
-    public bool IsAlias { get; init; }
-    /// <summary>Route 53 routing-policy set identifier.</summary>
-    public string? SetIdentifier { get; init; }
-    /// <summary>Normalized Route 53 policy: SIMPLE, WEIGHTED, GEO, FAILOVER, LATENCY or MULTIVALUE.</summary>
-    public string? RoutingPolicy { get; init; }
-    public string? Failover { get; init; }
-    public string? Region { get; init; }
-    public string? HealthCheckId { get; init; }
-    public bool MultiValueAnswer { get; init; }
-    public string? GeoContinentCode { get; init; }
-    public string? GeoCountryCode { get; init; }
-    public string? GeoSubdivisionCode { get; init; }
 }
 
 /// <summary>Read-only provider surface. Implementations must not expose write operations.</summary>
@@ -78,13 +59,10 @@ public interface IDnsProviderClient : IDisposable
 public sealed class DnsProviderCredential
 {
     public DnsProviderKind Kind { get; set; }
-    /// <summary>Token, API key or access key id.</summary>
+    /// <summary>Token or API key.</summary>
     public string? ProtectedToken { get; set; }
-    /// <summary>Secret key for providers that require two values (Porkbun, Route53).</summary>
+    /// <summary>Secret key for providers that require two values (Porkbun).</summary>
     public string? ProtectedSecret { get; set; }
-    /// <summary>AWS session token for temporary Route 53 credentials.</summary>
-    public string? ProtectedSessionToken { get; set; }
-    public string? Region { get; set; }
     public string? AccountHint { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     /// <summary>True when a stored protected value cannot be decrypted by the current user.</summary>
@@ -127,6 +105,8 @@ public sealed class DnsProviderStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
+        // A provider OpsDesk no longer supports has no client or catalogue entry; its credential goes on the next save.
+        settings.Providers.RemoveAll(p => !Enum.IsDefined(p.Kind));
         _ = HasUnreadableSecrets(settings);
         return settings;
     }
@@ -150,9 +130,7 @@ public sealed class DnsProviderStore
         DnsProviderSettings settings,
         DnsProviderKind kind,
         string? token,
-        string? secret = null,
-        string? region = null,
-        string? sessionToken = null)
+        string? secret = null)
     {
         DnsProviderCredential? existing = settings.Providers.FirstOrDefault(p => p.Kind == kind);
         settings.Providers.RemoveAll(p => p.Kind == kind);
@@ -161,8 +139,6 @@ public sealed class DnsProviderStore
             Kind = kind,
             ProtectedToken = ReplaceProtected(existing?.ProtectedToken, token),
             ProtectedSecret = ReplaceProtected(existing?.ProtectedSecret, secret),
-            ProtectedSessionToken = ReplaceProtected(existing?.ProtectedSessionToken, sessionToken),
-            Region = string.IsNullOrWhiteSpace(region) ? null : region.Trim(),
             UpdatedAt = DateTimeOffset.UtcNow
         };
         credential.HasUnreadableSecrets = HasUnreadableSecrets(credential);
@@ -172,8 +148,6 @@ public sealed class DnsProviderStore
     public string? Token(DnsProviderCredential? credential) => Unprotect(credential?.ProtectedToken);
 
     public string? Secret(DnsProviderCredential? credential) => Unprotect(credential?.ProtectedSecret);
-
-    public string? SessionToken(DnsProviderCredential? credential) => Unprotect(credential?.ProtectedSessionToken);
 
     /// <summary>Detects protected values that exist but cannot be decrypted, so callers can fail closed.</summary>
     public bool HasUnreadableSecrets(DnsProviderSettings settings)
@@ -189,8 +163,7 @@ public sealed class DnsProviderStore
 
     private bool HasUnreadableSecrets(DnsProviderCredential credential) =>
         IsUnreadableProtected(credential.ProtectedToken)
-        || IsUnreadableProtected(credential.ProtectedSecret)
-        || IsUnreadableProtected(credential.ProtectedSessionToken);
+        || IsUnreadableProtected(credential.ProtectedSecret);
 
     private bool IsUnreadableProtected(string? protectedValue) =>
         !string.IsNullOrWhiteSpace(protectedValue) && Unprotect(protectedValue) is null;

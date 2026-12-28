@@ -95,7 +95,7 @@ public static class TunnelRules
     {
         try
         {
-            string? warning = RustCore.TunnelBindWarning((int)cfg.Direction, cfg.BindAddress ?? string.Empty, cfg.NonLoopbackAcknowledged);
+            string? warning = RustCore.TunnelBindWarning((int)cfg.Direction, cfg.BindAddress ?? string.Empty);
             return warning;
         }
         catch (DllNotFoundException) { }

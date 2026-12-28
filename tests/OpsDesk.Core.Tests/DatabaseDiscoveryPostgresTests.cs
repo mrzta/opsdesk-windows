@@ -7,6 +7,22 @@ namespace OpsDesk.Core.Tests;
 public class DatabaseDiscoveryPostgresTests
 {
     [Fact]
+    public void NativeDatabaseBoundaries_ParseDiscoveryPairsAndStableIds()
+    {
+        const string output = """
+            @@DBTARGET|kind=postgres;source=host;runtime=native;name=main;endpoint=local:5432;service=postgresql.service
+            @@DBTARGET|kind=mariadb;source=container;runtime=docker;name=orders-db;container=orders-db
+            """;
+
+        IReadOnlyList<DatabaseTarget> targets = DatabaseDiscovery.Parse(output);
+
+        Assert.Contains(targets, target => target.Kind == DbKind.Postgres && target.Name == "main");
+        Assert.Contains(targets, target => target.Kind == DbKind.MariaDb && target.ContainerId == "orders-db");
+        Assert.All(targets, target => Assert.Matches("^[a-z]+-[a-z]+-[0-9a-f]{16}$", target.Id));
+        Assert.All(targets, target => Assert.DoesNotContain("password", target.Id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void DiscoveryCommand_IsBoundedReadOnlyAndCoversNativeAndContainers()
     {
         string command = DatabaseDiscovery.Command();

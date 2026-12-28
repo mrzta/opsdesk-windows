@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using OpsDesk.Core.Connectors;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Docker;
 
@@ -42,45 +43,7 @@ public static class DockerTopologyCommands
         "OPSDESK_ENGINE=docker; if ! command -v docker >/dev/null 2>&1 && command -v podman >/dev/null 2>&1; then docker() { podman \"$@\"; }; OPSDESK_ENGINE=podman; fi; ";
 
     // One round trip. Registry auth files are redacted ON THE SERVER, so credentials never reach this machine.
-    public static readonly string Scan = EngineShim + """
-        p=0; command -v podman >/dev/null 2>&1 && p=1
-        echo "@@ENGINE|${OPSDESK_ENGINE:-docker}|$p|$(id -un)|$(id -u)"
-        if command -v docker >/dev/null 2>&1; then
-          docker ps -a -q --filter status=exited --filter status=dead --filter status=restarting 2>/dev/null | head -n 60 | while read -r id; do
-            docker inspect --format '@@CRASH|{{.Name}}|{{.Config.Image}}|{{.State.Status}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.State.FinishedAt}}|{{.RestartCount}}|{{json .State}}' "$id" 2>/dev/null </dev/null
-          done
-          if [ "${OPSDESK_ENGINE:-docker}" = podman ]; then
-            nfmt='@@NET|{{.Name}}|{{.Driver}}||{{range .Subnets}}{{.Subnet}} {{end}}|0'
-          else
-            nfmt='@@NET|{{.Name}}|{{.Driver}}|{{.Scope}}|{{range .IPAM.Config}}{{.Subnet}} {{end}}|{{len .Containers}}'
-          fi
-          docker network ls -q 2>/dev/null | while read -r id; do
-            docker network inspect --format "$nfmt" "$id" 2>/dev/null </dev/null
-          done
-        fi
-        ip -o -4 route show 2>/dev/null | awk '$1 ~ "/" && $3 !~ /^(docker|br-|veth|cni|podman)/ {print "@@HOSTNET|"$1"|"$3}'
-        seen=""
-        for f in "$HOME/.docker/config.json" /root/.docker/config.json "${XDG_RUNTIME_DIR:-/nonexistent}/containers/auth.json" "$HOME/.config/containers/auth.json" /run/containers/0/auth.json; do
-          [ -r "$f" ] || continue
-          case " $seen " in *" $f "*) continue;; esac
-          seen="$seen $f"
-          echo "@@REGFILE|$f"
-          tr -d '\n\r' < "$f" | sed -E 's/("(auth|Auth|identitytoken|registrytoken|password|Password|username|Username|email|Email)"[[:space:]]*:[[:space:]]*)"([^"\\]|\\.)*"/\1"x"/g' | sed 's/^/@@REGJSON|/'
-          echo
-        done
-        q_scan() {
-          [ -d "$2" ] || return 0
-          find "$2" -maxdepth 2 -type f \( -name '*.container' -o -name '*.volume' -o -name '*.network' -o -name '*.pod' -o -name '*.kube' \) 2>/dev/null | head -n 80 | while read -r f; do
-            b=$(basename "$f"); n="${b%.*}"; e="${b##*.}"
-            case "$e" in volume) u="$n-volume.service";; network) u="$n-network.service";; pod) u="$n-pod.service";; *) u="$n.service";; esac
-            if [ "$1" = user ]; then s=$(systemctl --user is-active "$u" 2>/dev/null </dev/null); else s=$(systemctl is-active "$u" 2>/dev/null </dev/null); fi
-            echo "@@QUADLET|$1|$f|$e|$u|${s:-unknown}"
-          done
-        }
-        q_scan system /etc/containers/systemd
-        [ "$(id -u)" = 0 ] || q_scan user "$HOME/.config/containers/systemd"
-        echo "@@LINGER|$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || echo unknown)"
-        """.Replace("\r\n", "\n");
+    public static readonly string Scan = RustCore.DockerTopologyScan;
 }
 
 public static class DockerTopologyParser
@@ -271,22 +234,7 @@ public sealed class ContainerHistory
 
     public static double ParseBytes(string s)
     {
-        Match m = Regex.Match(s ?? string.Empty, @"^\s*([0-9]*\.?[0-9]+)\s*([a-zA-Z]*)\s*$");
-        if (!m.Success || !double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) return 0;
-        double mult = m.Groups[2].Value.ToLowerInvariant() switch
-        {
-            "" or "b" => 1,
-            "kb" => 1000,
-            "kib" => 1024,
-            "mb" => 1e6,
-            "mib" => 1024.0 * 1024,
-            "gb" => 1e9,
-            "gib" => 1024.0 * 1024 * 1024,
-            "tb" => 1e12,
-            "tib" => 1024.0 * 1024 * 1024 * 1024,
-            _ => 1
-        };
-        return v * mult;
+        return RustCore.ContainerParseBytes(s);
     }
 }
 
@@ -312,28 +260,14 @@ public static class VolumeCommands
     // Local-driver volumes only: the listing reads the volume's mountpoint on the host (needs root for /var/lib/docker).
     public static string Browse(string name)
     {
-        string q = RemoteActionCommands.ShellQuote(ValidateName(name));
-        return $"mp=$(docker volume inspect --format '{{{{.Mountpoint}}}}' -- {q} 2>/dev/null); " +
-               "if [ -z \"$mp\" ] || [ ! -d \"$mp\" ]; then echo 'This volume has no local mountpoint (non-local driver or no access).' >&2; exit 1; fi; " +
-               "echo \"Mountpoint: $mp\"; timeout 20 du -sh -- \"$mp\" 2>/dev/null | cut -f1 | sed 's/^/Total size: /'; echo; " +
-               "if find \"$mp\" -maxdepth 0 -printf '' 2>/dev/null; then " +
-               "find \"$mp\" -mindepth 1 -maxdepth 3 -printf '%y %M %u:%g %10s %TY-%Tm-%Td %TH:%TM  %P\\n' 2>/dev/null | head -n 500; " +
-               "else ls -lAR -- \"$mp\" 2>/dev/null | head -n 500; fi; " +
-               "echo; echo '(first 500 entries, 3 levels deep)'";
+        return RustCore.DockerVolumeBrowse(ValidateName(name))
+            ?? throw new ArgumentException("Volume name is invalid.", nameof(name));
     }
 
     // Writes <dir>/<volume>-<timestamp>.tar.zst (tar.gz when zstd is missing) with mode 0600, via a .part file, and prints its SHA-256.
     public static string Export(string name, string destDir)
     {
-        string vol = ValidateName(name);
-        string q = RemoteActionCommands.ShellQuote(vol);
-        string dir = RemoteActionCommands.ShellQuote(ValidateDir(destDir));
-        return "umask 077; " +
-               $"mp=$(docker volume inspect --format '{{{{.Mountpoint}}}}' -- {q} 2>/dev/null); " +
-               "if [ -z \"$mp\" ] || [ ! -d \"$mp\" ]; then echo 'This volume has no local mountpoint (non-local driver or no access).' >&2; exit 1; fi; " +
-               $"dest={dir}; mkdir -p -- \"$dest\" || exit 1; ts=$(date +%Y%m%d-%H%M%S); " +
-               $"if command -v zstd >/dev/null 2>&1; then out=\"$dest/{vol}-$ts.tar.zst\"; tar -C \"$mp\" --zstd -cf \"$out.part\" . ; else out=\"$dest/{vol}-$ts.tar.gz\"; tar -C \"$mp\" -czf \"$out.part\" . ; fi; " +
-               "rc=$?; if [ $rc -ne 0 ]; then rm -f -- \"$out.part\"; echo \"Export failed (tar exit $rc)\" >&2; exit $rc; fi; " +
-               "mv -- \"$out.part\" \"$out\" || exit 1; ls -lh -- \"$out\"; sha256sum -- \"$out\"";
+        return RustCore.DockerVolumeExport(ValidateName(name), ValidateDir(destDir))
+            ?? throw new ArgumentException("Volume export arguments are invalid.");
     }
 }

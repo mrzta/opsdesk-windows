@@ -269,4 +269,23 @@ public class KubernetesTests
         K8sPod pod = Assert.Single(K8sParser.ParsePods(fixture));
         Assert.Equal(["web", "init-db"], pod.Containers);
     }
+
+    [Fact]
+    public void NativeQuantityAndTrimJsonUseRust()
+    {
+        Assert.True(K8sQuantity.TryParse("1Gi", out double bytes));
+        Assert.Equal(1024d * 1024 * 1024, bytes);
+        Assert.Equal("1 GiB", K8sQuantity.FormatBytes(bytes));
+        Assert.Equal("250m", K8sQuantity.FormatCpu(0.25));
+        Assert.Equal("{\"items\":[{\"metadata\":{\"name\":\"web\"}}]}",
+            K8sJson.TrimJson("warning\n{\"items\":[{\"metadata\":{\"name\":\"web\"}}]}\ntrailing"));
+    }
+
+    [Fact]
+    public void SecretMetadataParserRejectsFullSecretPayloadJson()
+    {
+        const string payload = """{"kind":"Secret","metadata":{"namespace":"prod","name":"db"},"type":"Opaque","data":{"password":"c3VwZXItc2VjcmV0"}}""";
+        Assert.Empty(K8sParser.ParseSecrets(payload));
+        Assert.Empty(K8sParser.ParseSecretMetadata(payload));
+    }
 }

@@ -63,7 +63,6 @@ public static class DnsTerraformDrift
         string? kind = type switch
         {
             "cloudflare_record" or "cloudflare_dns_record" => "cloudflare",
-            "aws_route53_record" => "route53",
             "digitalocean_record" => "digitalocean",
             "hetznerdns_record" => "hetzner",
             "porkbun_dns_record" => "porkbun",
@@ -81,12 +80,6 @@ public static class DnsTerraformDrift
         {
             List<string> values = rows.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToList();
             content = string.Join(" ", values);
-        }
-        if (content.Length == 0 && v.TryGetProperty("alias", out JsonElement alias) && alias.ValueKind == JsonValueKind.Array)
-        {
-            JsonElement first = alias.EnumerateArray().FirstOrDefault();
-            if (first.ValueKind == JsonValueKind.Object) content = Str(first, "name");
-            if (rtype.Length == 0) rtype = "ALIAS";
         }
         if (name.Length == 0 || rtype.Length == 0 || content.Length == 0) return null;
 

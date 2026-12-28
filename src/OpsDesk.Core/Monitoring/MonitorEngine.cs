@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace OpsDesk.Core.Monitoring;
@@ -86,87 +87,79 @@ public sealed class IncidentTracker
     public const int OpenAfter = 2;
     public const int CloseAfter = 2;
 
-    private int _pcFails, _hostFails, _pcOks, _hostOks;
-    private bool _hostSeen;
+    private readonly NativeInterop.RustCore.IncidentTrackerHandle _native;
     public bool? LastHostOk { get; private set; }
     public bool LastPcOk { get; private set; } = true;
     public string LastPcCause { get; private set; } = string.Empty;
     public string LastHostCause { get; private set; } = string.Empty;
     public Incident? Open { get; private set; }
 
-    private bool _pcInvolved, _hostInvolved;
-
     /// <summary>An incident restored from disk must see 2 successes from every vantage before it closes.</summary>
     public IncidentTracker(Incident? open = null)
     {
         Open = open is { IsOpen: true } ? open : null;
-        _pcInvolved = _hostInvolved = Open is not null;
+        string? openJson = Open is null ? null : JsonSerializer.Serialize(new
+        {
+            id = Open.Id,
+            monitor_id = Open.MonitorId,
+            start_ticks = Open.StartUtc.UtcTicks,
+            first_cause = Open.FirstCause,
+            detected_from = Open.DetectedFrom,
+            diagnosis = (int)Open.Diagnosis,
+            peak_latency_ms = Open.PeakLatencyMs,
+            end_ticks = (long?)null
+        });
+        _native = NativeInterop.RustCore.IncidentTrackerNew(openJson);
     }
 
     public IncidentChange Apply(Guid monitorId, CheckResult r)
     {
         if (r.Maintenance) return IncidentChange.None;
+        string? result = NativeInterop.RustCore.IncidentTrackerApply(
+            _native, monitorId, r.Vantage == CheckVantage.Host ? 1 : 0,
+            r.Success, r.Skipped, r.Maintenance, r.LatencyMs, r.Message, r.TimeUtc.UtcTicks);
+        if (string.IsNullOrEmpty(result)) return IncidentChange.None;
+        using JsonDocument doc = JsonDocument.Parse(result);
+        JsonElement root = doc.RootElement;
+        int change = root.GetProperty("change").GetInt32();
         if (r.Vantage == CheckVantage.Host)
         {
-            if (r.Skipped) { LastHostOk = null; _hostFails = _hostOks = 0; return Reevaluate(monitorId, r); }
-            _hostSeen = true;
-            LastHostOk = r.Success;
-            if (r.Success) { _hostOks++; _hostFails = 0; }
-            else { _hostFails++; _hostOks = 0; LastHostCause = r.Message; }
+            LastHostOk = r.Skipped ? null : r.Success;
+            if (!r.Success && !r.Skipped) LastHostCause = r.Message;
         }
         else
         {
             LastPcOk = r.Success;
-            if (r.Success) { _pcOks++; _pcFails = 0; }
-            else { _pcFails++; _pcOks = 0; LastPcCause = r.Message; }
+            if (!r.Success) LastPcCause = r.Message;
         }
-        return Reevaluate(monitorId, r);
+        JsonElement open = root.GetProperty("open");
+        if (open.ValueKind == JsonValueKind.Object)
+        {
+            // Update the open incident in place: callers hold it, and it carries the user's note and acknowledgement.
+            Incident now = ParseIncident(open);
+            if (Open is null) Open = now;
+            else (Open.Diagnosis, Open.DetectedFrom, Open.PeakLatencyMs) = (now.Diagnosis, now.DetectedFrom, now.PeakLatencyMs);
+        }
+        else
+        {
+            if (Open is not null) Open.EndUtc = r.TimeUtc;
+            Open = null;
+        }
+        return (IncidentChange)change;
     }
 
-    private IncidentChange Reevaluate(Guid monitorId, CheckResult r)
+    private static Incident ParseIncident(JsonElement open)
     {
-        bool pcFailing = _pcFails >= OpenAfter;
-        bool hostFailing = _hostSeen && LastHostOk is not null && _hostFails >= OpenAfter;
-        bool? hostView = hostFailing ? false : LastHostOk;
-
-        if (Open is null)
+        Guid monitorId = open.TryGetProperty("monitor_id", out JsonElement mid) && Guid.TryParse(mid.GetString(), out Guid m) ? m : Guid.Empty;
+        return new Incident
         {
-            if (!pcFailing && !hostFailing) return IncidentChange.None;
-            _pcInvolved = pcFailing;
-            _hostInvolved = hostFailing;
-            Open = new Incident
-            {
-                MonitorId = monitorId,
-                StartUtc = r.TimeUtc,
-                FirstCause = pcFailing ? LastPcCause : LastHostCause,
-                DetectedFrom = pcFailing && hostFailing ? "This PC and host" : pcFailing ? "This PC" : "Host",
-                Diagnosis = MonitorDiagnosis.Of(!pcFailing, hostView),
-                PeakLatencyMs = r.LatencyMs
-            };
-            return IncidentChange.Opened;
-        }
-
-        Open.PeakLatencyMs = Math.Max(Open.PeakLatencyMs, r.LatencyMs);
-        _pcInvolved |= pcFailing;
-        _hostInvolved |= hostFailing;
-        bool pcHealthy = _pcFails == 0 && (!_pcInvolved || _pcOks >= CloseAfter);
-        bool hostHealthy = LastHostOk is null || (_hostFails == 0 && (!_hostInvolved || _hostOks >= CloseAfter));
-        if (pcHealthy && hostHealthy)
-        {
-            Open.EndUtc = r.TimeUtc;
-            Open = null;
-            _pcInvolved = _hostInvolved = false;
-            return IncidentChange.Closed;
-        }
-
-        if (!pcFailing && !hostFailing) return IncidentChange.None; // recovering
-        bool fromBoth = pcFailing && hostFailing && Open.DetectedFrom != "This PC and host";
-        if (fromBoth) Open.DetectedFrom = "This PC and host";
-        Diagnosis now = MonitorDiagnosis.Of(!pcFailing, hostView);
-        if (now == Open.Diagnosis) return fromBoth ? IncidentChange.Updated : IncidentChange.None;
-        Open.Diagnosis = now;
-        if (pcFailing && hostFailing) Open.DetectedFrom = "This PC and host";
-        return IncidentChange.Updated;
+            MonitorId = monitorId,
+            StartUtc = new DateTimeOffset(open.GetProperty("start_ticks").GetInt64(), TimeSpan.Zero),
+            FirstCause = open.TryGetProperty("first_cause", out JsonElement fc) ? fc.GetString() ?? string.Empty : string.Empty,
+            DetectedFrom = open.TryGetProperty("detected_from", out JsonElement df) ? df.GetString() ?? "This PC" : "This PC",
+            Diagnosis = (Diagnosis)open.GetProperty("diagnosis").GetInt32(),
+            PeakLatencyMs = open.TryGetProperty("peak_latency_ms", out JsonElement peak) ? peak.GetInt32() : 0
+        };
     }
 }
 
@@ -201,31 +194,22 @@ public static class MonitorStats
     public static double? Uptime(IEnumerable<CheckResult> raw, IEnumerable<MonitorBucket> buckets, IReadOnlyCollection<MonitorGap> gaps,
         DateTimeOffset since, CheckVantage vantage = CheckVantage.Pc)
     {
-        long up = 0, down = 0;
-        DateTimeOffset rawFrom = DateTimeOffset.MaxValue;
-        foreach (CheckResult r in raw)
+        var input = new
         {
-            if (r.Vantage != vantage) continue;
-            if (r.TimeUtc < rawFrom) rawFrom = r.TimeUtc;
-            if (r.TimeUtc < since || r.Maintenance || r.Skipped || gaps.Any(g => g.Covers(r.TimeUtc))) continue;
-            if (r.Success) up++; else down++;
-        }
-        foreach (MonitorBucket b in buckets)
-        {
-            // Buckets only cover time before the oldest raw result, so nothing is counted twice.
-            if (b.Vantage != vantage || b.StartUtc < since || b.StartUtc >= rawFrom) continue;
-            up += b.Up + b.Degraded;
-            down += b.Down;
-        }
-        return up + down == 0 ? null : up * 100.0 / (up + down);
+            vantage=(int)vantage,
+            since_ticks=since.UtcTicks,
+            raw=raw.Select(r=>new { vantage=(int)r.Vantage,time_ticks=r.TimeUtc.UtcTicks,success=r.Success,maintenance=r.Maintenance,skipped=r.Skipped }),
+            buckets=buckets.Select(b=>new { vantage=(int)b.Vantage,start_ticks=b.StartUtc.UtcTicks,up=b.Up,down=b.Down,degraded=b.Degraded }),
+            gaps=gaps.Select(g=>new { start_ticks=g.StartUtc.UtcTicks,end_ticks=g.EndUtc.UtcTicks })
+        };
+        double value=NativeInterop.RustCore.MonitorUptime(JsonSerializer.Serialize(input));
+        return value<0?null:value;
     }
 
     public static int? Percentile(IEnumerable<int> values, double p)
     {
-        int[] sorted = values.OrderBy(v => v).ToArray();
-        if (sorted.Length == 0) return null;
-        int index = (int)Math.Ceiling(p / 100.0 * sorted.Length) - 1;
-        return sorted[Math.Clamp(index, 0, sorted.Length - 1)];
+        int value=NativeInterop.RustCore.MonitorPercentile(JsonSerializer.Serialize(values),p);
+        return value<0?null:value;
     }
 
     /// <summary>Latency percentile of successful, counted PC results since a time.</summary>
@@ -235,8 +219,8 @@ public static class MonitorStats
     /// <summary>Degraded by latency: p95 over the threshold across the last 15 minutes (with at least 3 samples).</summary>
     public static bool IsSlow(IEnumerable<CheckResult> raw, int thresholdMs, DateTimeOffset now)
     {
-        var window = raw.Where(r => r.Vantage == CheckVantage.Pc && r.Success && !r.Maintenance && r.TimeUtc >= now - TimeSpan.FromMinutes(15)).Select(r => r.LatencyMs).ToList();
-        return window.Count >= 3 && Percentile(window, 95) > thresholdMs;
+        var window=raw.Where(r=>r.Vantage==CheckVantage.Pc&&r.Success&&!r.Maintenance&&r.TimeUtc>=now-TimeSpan.FromMinutes(15)).Select(r=>new { vantage=(int)r.Vantage,success=r.Success,maintenance=r.Maintenance,time_ticks=r.TimeUtc.UtcTicks,latency_ms=r.LatencyMs });
+        return NativeInterop.RustCore.MonitorIsSlow(JsonSerializer.Serialize(window),thresholdMs,(now-TimeSpan.FromMinutes(15)).UtcTicks);
     }
 
     /// <summary>
@@ -247,19 +231,9 @@ public static class MonitorStats
         double slaTarget, IEnumerable<Incident> incidents, IReadOnlyCollection<MonitorGap> gaps, DateTimeOffset now, TimeSpan? window = null)
     {
         TimeSpan w = window ?? TimeSpan.FromDays(30);
-        DateTimeOffset from = now - w;
-        double gapMin = gaps.Sum(g => Overlap(g.StartUtc, g.EndUtc, from, now).TotalMinutes);
-        double counted = Math.Max(0, w.TotalMinutes - gapMin);
-        double allowed = Math.Max(0, (100 - Math.Clamp(slaTarget, 0, 100)) / 100.0 * counted);
-        double consumed = 0;
-        foreach (Incident i in incidents.Where(i => i.IsOutage))
-        {
-            DateTimeOffset end = i.EndUtc ?? now;
-            double minutes = Overlap(i.StartUtc, end, from, now).TotalMinutes;
-            minutes -= gaps.Sum(g => Overlap(Max(g.StartUtc, i.StartUtc), Min(g.EndUtc, end), from, now).TotalMinutes);
-            consumed += Math.Max(0, minutes);
-        }
-        return (allowed, consumed, Math.Max(0, allowed - consumed));
+        var input=new { sla_target=slaTarget,now_ticks=now.UtcTicks,window_ticks=w.Ticks,gaps=gaps.Select(g=>new {start_ticks=g.StartUtc.UtcTicks,end_ticks=g.EndUtc.UtcTicks}),incidents=incidents.Select(i=>new {diagnosis=(int)i.Diagnosis,start_ticks=i.StartUtc.UtcTicks,end_ticks=i.EndUtc?.UtcTicks,is_open=i.IsOpen}) };
+        var native=NativeInterop.RustCore.MonitorErrorBudget(JsonSerializer.Serialize(input));
+        return(native.Allowed,native.Consumed,native.Remaining);
     }
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
@@ -277,22 +251,11 @@ public static class MonitorStats
     /// <summary>Aggregates raw results into 5-minute buckets per vantage (degraded = successful but slower than <paramref name="slowMs"/>).</summary>
     public static List<MonitorBucket> Downsample(IEnumerable<CheckResult> raw, int slowMs, IReadOnlyCollection<MonitorGap>? gaps = null)
     {
-        var result = new List<MonitorBucket>();
-        foreach (var g in raw.GroupBy(r => (BucketStart(r.TimeUtc), r.Vantage)).OrderBy(g => g.Key.Item1).ThenBy(g => g.Key.Vantage))
-        {
-            int up = 0, down = 0, degraded = 0, noData = 0, maint = 0;
-            var lat = new List<int>();
-            foreach (CheckResult r in g)
-            {
-                if (r.Maintenance) { maint++; continue; }
-                if (r.Skipped || (gaps?.Any(x => x.Covers(r.TimeUtc)) ?? false)) { noData++; continue; }
-                if (!r.Success) { down++; continue; }
-                lat.Add(r.LatencyMs);
-                if (r.LatencyMs > slowMs) degraded++; else up++;
-            }
-            result.Add(new MonitorBucket(g.Key.Item1, g.Key.Vantage, up, down, degraded, noData, maint,
-                lat.Count == 0 ? 0 : lat.Min(), lat.Count == 0 ? 0 : (int)lat.Average(), Percentile(lat, 95) ?? 0, lat.Count == 0 ? 0 : lat.Max()));
-        }
+        var rows=raw.Select(r=>new {time_ticks=r.TimeUtc.UtcTicks,vantage=(int)r.Vantage,success=r.Success,latency_ms=r.LatencyMs,maintenance=r.Maintenance,skipped=r.Skipped});
+        var gapRows=(gaps??[]).Select(g=>new {start_ticks=g.StartUtc.UtcTicks,end_ticks=g.EndUtc.UtcTicks});
+        string json=NativeInterop.RustCore.MonitorDownsample(JsonSerializer.Serialize(rows),slowMs,JsonSerializer.Serialize(gapRows));
+        using JsonDocument doc=JsonDocument.Parse(json);var result=new List<MonitorBucket>();
+        foreach(JsonElement b in doc.RootElement.EnumerateArray()){result.Add(new MonitorBucket(new DateTimeOffset(b.GetProperty("start_ticks").GetInt64(),TimeSpan.Zero),(CheckVantage)b.GetProperty("vantage").GetInt32(),b.GetProperty("up").GetInt32(),b.GetProperty("down").GetInt32(),b.GetProperty("degraded").GetInt32(),b.GetProperty("no_data").GetInt32(),b.GetProperty("maintenance").GetInt32(),b.GetProperty("min_ms").GetInt32(),b.GetProperty("avg_ms").GetInt32(),b.GetProperty("p95_ms").GetInt32(),b.GetProperty("max_ms").GetInt32()));}
         return result;
     }
 }

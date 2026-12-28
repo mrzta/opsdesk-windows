@@ -156,4 +156,28 @@ public class TunnelPolishTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void ExposureWarningStaysAfterItIsAcknowledged_AndBlankBindMeansLoopback()
+    {
+        TunnelConfig tunnel = Make(TunnelDirection.Dynamic, localPort: 1080);
+        tunnel.BindAddress = "0.0.0.0";
+        tunnel.NonLoopbackAcknowledged = true;
+        Assert.NotNull(TunnelRules.BindWarning(tunnel));
+        Assert.Null(TunnelRules.CheckBindAcknowledged(tunnel));
+
+        tunnel.BindAddress = " ";
+        Assert.Null(TunnelRules.Validate(tunnel));
+        Assert.Null(TunnelRules.BindWarning(tunnel));
+    }
+
+    [Fact]
+    public void NativeTunnelRulesCoverBackoffAndSocksUrl()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(8), TunnelRules.BackoffDelay(3));
+        Assert.True(TunnelRules.ShouldGiveUp(20));
+
+        TunnelConfig socks = Make(TunnelDirection.Dynamic, localPort: 1080);
+        Assert.Equal("socks5://127.0.0.1:1080", TunnelRules.BuildSocksProxyUrl(socks, 1080));
+    }
 }

@@ -1,5 +1,7 @@
 using System.Text;
 using OpsDesk.Core.Connectors;
+using OpsDesk.Core.NativeInterop;
+using System.Text.Json;
 
 namespace OpsDesk.Core.Dns;
 
@@ -33,6 +35,9 @@ public static class DnsPropagation
 
     public static string ValidateType(string? type)
     {
+        if (RustCore.TryNormalizeDnsType(type, out string nativeType) && QueryTypes.Contains(nativeType))
+            return nativeType;
+
         string value = (type ?? "").Trim().ToUpperInvariant();
         if (!QueryTypes.Contains(value)) throw new ArgumentException("Unsupported DNS record type.", nameof(type));
         return value;
@@ -144,6 +149,34 @@ public static class DnsPropagation
     {
         string name = DnsNames.ValidateDomain(domain);
         string recordType = ValidateType(type);
+        string? native = RustCore.ParseDnsHostProbe(output ?? string.Empty, name, recordType);
+        if (!string.IsNullOrWhiteSpace(native))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(native);
+                if (document.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    var parsed = new List<DnsObservation>();
+                    foreach (JsonElement item in document.RootElement.EnumerateArray())
+                    {
+                        string resolver = item.TryGetProperty("resolver", out JsonElement r) ? r.GetString() ?? "host" : "host";
+                        string role = item.TryGetProperty("role", out JsonElement rr) ? rr.GetString() ?? "error" : "error";
+                        int status = item.TryGetProperty("status", out JsonElement s) && s.TryGetInt32(out int code) ? code : -1;
+                        bool authoritative = item.TryGetProperty("authoritative", out JsonElement a) && a.ValueKind == JsonValueKind.True;
+                        bool authenticated = item.TryGetProperty("authenticated", out JsonElement ad) && ad.ValueKind == JsonValueKind.True;
+                        string? error = item.TryGetProperty("error", out JsonElement e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
+                        IReadOnlyList<DnsAnswer> answers = ReadNativeAnswers(item, "answers", name, recordType);
+                        IReadOnlyList<DnsAnswer> authority = ReadNativeAnswers(item, "authority", name, recordType);
+                        parsed.Add(new DnsObservation(resolver, role,
+                            new DnsQueryResult(name, recordType, status, authoritative, authenticated, answers, authority, error)));
+                    }
+                    return parsed;
+                }
+            }
+            catch (JsonException) { }
+        }
+
         var byResolver = new Dictionary<string, (string Ip, List<DnsAnswer> Answers, bool Ended)>(StringComparer.Ordinal);
         var system = new Dictionary<string, List<DnsAnswer>>(StringComparer.Ordinal);
         var errors = new List<string>();
@@ -192,6 +225,32 @@ public static class DnsPropagation
         foreach (string error in errors.Take(5))
             observations.Add(new DnsObservation("host", "error", new DnsQueryResult(name, recordType, -1, false, false, [], [], error)));
         return observations;
+    }
+
+    private static IReadOnlyList<DnsAnswer> ReadNativeAnswers(
+        JsonElement item,
+        string property,
+        string fallbackName,
+        string fallbackType)
+    {
+        if (!item.TryGetProperty(property, out JsonElement array)
+            || array.ValueKind != JsonValueKind.Array)
+            return [];
+        var answers = new List<DnsAnswer>();
+        foreach (JsonElement answer in array.EnumerateArray())
+        {
+            if (answer.ValueKind != JsonValueKind.Object) continue;
+            string answerName = answer.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString() ?? fallbackName : fallbackName;
+            string answerType = answer.TryGetProperty("type", out JsonElement t) && t.ValueKind == JsonValueKind.String
+                ? t.GetString() ?? fallbackType : fallbackType;
+            int ttl = answer.TryGetProperty("ttl", out JsonElement ttlElement) && ttlElement.TryGetInt32(out int ttlValue)
+                ? ttlValue : 0;
+            string? data = answer.TryGetProperty("data", out JsonElement d) && d.ValueKind == JsonValueKind.String
+                ? d.GetString() : null;
+            if (data is not null) answers.Add(new DnsAnswer(answerName, answerType, ttl, data));
+        }
+        return answers;
     }
 
     public static IReadOnlyList<string> CompareWithPublic(DnsPropagationReport publicReport, IReadOnlyList<DnsObservation> hostObservations)

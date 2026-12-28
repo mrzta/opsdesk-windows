@@ -60,7 +60,15 @@ public sealed class AppFixture : IDisposable
 
     public void Dispose()
     {
-        try { if (!App.HasExited) App.Close(); } catch { }
+        try
+        {
+            if (!App.HasExited)
+            {
+                App.Close();
+                for (int i = 0; i < 10 && !App.HasExited; i++) Thread.Sleep(150);
+            }
+        }
+        catch { }
         try { if (!App.HasExited) App.Kill(); } catch { }
         _automation.Dispose();
         try { Directory.Delete(_dataRoot, true); } catch { }

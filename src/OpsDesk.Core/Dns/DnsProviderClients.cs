@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Xml.Linq;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Dns;
 
@@ -32,8 +31,8 @@ public sealed class DnsProviderException : Exception
 
 /// <summary>
 /// Builds read-only DNS inventory clients. Authoritative DNS changes belong in Terraform, so every
-/// client issues GET requests only. Token is the plaintext API token, key or AWS access key id;
-/// secret is the plaintext second credential for Porkbun and Route 53; region and sessionToken are only used by Route 53.
+/// client issues GET requests only. Token is the plaintext API token or key;
+/// secret is the plaintext second credential for Porkbun.
 /// </summary>
 public static class DnsProviderClients
 {
@@ -41,17 +40,14 @@ public static class DnsProviderClients
         DnsProviderKind kind,
         string token,
         string? secret = null,
-        string? region = null,
-        HttpMessageHandler? handler = null,
-        string? sessionToken = null)
+        HttpMessageHandler? handler = null)
     {
         if (string.IsNullOrWhiteSpace(token))
             throw new ArgumentException("A DNS provider API token is required.", nameof(token));
 
         string accessToken = token.Trim();
         string? second = string.IsNullOrWhiteSpace(secret) ? null : secret.Trim();
-        string? awsSessionToken = string.IsNullOrWhiteSpace(sessionToken) ? null : sessionToken.Trim();
-        if (second is null && kind is DnsProviderKind.Porkbun or DnsProviderKind.Route53)
+        if (second is null && kind is DnsProviderKind.Porkbun)
             throw new ArgumentException("This provider requires a second API credential (secret key).", nameof(secret));
         return kind switch
         {
@@ -61,7 +57,6 @@ public static class DnsProviderClients
             DnsProviderKind.Porkbun => new PorkbunDnsClient(accessToken, second, handler),
             DnsProviderKind.Desec => new DesecDnsClient(accessToken, handler),
             DnsProviderKind.Bunny => new BunnyDnsClient(accessToken, handler),
-            DnsProviderKind.Route53 => new Route53DnsClient(accessToken, second, region, handler, awsSessionToken),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported DNS provider.")
         };
     }
@@ -78,7 +73,6 @@ internal abstract class DnsProviderClientBase : IDnsProviderClient, IDisposable
     private readonly HashSet<string> _allowedHosts;
     private readonly string _redactionToken;
     private readonly string? _redactionSecret;
-    private readonly string? _redactionSessionToken;
 
     protected DnsProviderClientBase(
         DnsProviderKind kind,
@@ -87,8 +81,7 @@ internal abstract class DnsProviderClientBase : IDnsProviderClient, IDisposable
         string? secret,
         string baseAddress,
         string allowedHost,
-        HttpMessageHandler? handler,
-        string? sessionToken = null)
+        HttpMessageHandler? handler)
     {
         Kind = kind;
         Label = label;
@@ -96,7 +89,6 @@ internal abstract class DnsProviderClientBase : IDnsProviderClient, IDisposable
         Secret = secret;
         _redactionToken = token;
         _redactionSecret = secret;
-        _redactionSessionToken = string.IsNullOrWhiteSpace(sessionToken) ? null : sessionToken.Trim();
         _allowedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { allowedHost };
 
         HttpMessageHandler inner = handler ?? new SocketsHttpHandler
@@ -202,13 +194,6 @@ internal abstract class DnsProviderClientBase : IDnsProviderClient, IDisposable
             if (!string.Equals(encoded, _redactionSecret, StringComparison.Ordinal))
                 result = result.Replace(encoded, "[redacted]", StringComparison.Ordinal);
         }
-        if (!string.IsNullOrWhiteSpace(_redactionSessionToken))
-        {
-            result = result.Replace(_redactionSessionToken, "[redacted]", StringComparison.Ordinal);
-            string encoded = Uri.EscapeDataString(_redactionSessionToken);
-            if (!string.Equals(encoded, _redactionSessionToken, StringComparison.Ordinal))
-                result = result.Replace(encoded, "[redacted]", StringComparison.Ordinal);
-        }
         return result;
     }
 
@@ -267,6 +252,9 @@ internal abstract class DnsProviderClientBase : IDnsProviderClient, IDisposable
 
     private static string? ExtractErrorMessage(string body)
     {
+        string? native=RustCore.ParseDnsError(body);
+        if(!string.IsNullOrWhiteSpace(native))return native;
+
         string trimmed = body.TrimStart();
         if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
         {
@@ -276,25 +264,6 @@ internal abstract class DnsProviderClientBase : IDnsProviderClient, IDisposable
                 return JsonMessage(doc.RootElement);
             }
             catch (JsonException)
-            {
-                return null;
-            }
-        }
-
-        if (trimmed.StartsWith('<'))
-        {
-            try
-            {
-                XDocument doc = XDocument.Parse(body, LoadOptions.None);
-                foreach (XElement element in doc.Descendants())
-                {
-                    string local = element.Name.LocalName;
-                    if ((local == "Message" || local == "message" || local == "error_description")
-                        && !string.IsNullOrWhiteSpace(element.Value))
-                        return element.Value.Trim();
-                }
-            }
-            catch (System.Xml.XmlException)
             {
                 return null;
             }
@@ -511,6 +480,81 @@ internal abstract class DnsProviderClientBase : IDnsProviderClient, IDisposable
         .ThenBy(r => r.Content, StringComparer.OrdinalIgnoreCase)
         .ToList();
 
+    protected bool TryParseNativeZones(string body,out IReadOnlyList<DnsZoneInfo> zones)
+    {
+        zones=[];
+        string provider=Kind switch
+        {
+            DnsProviderKind.Cloudflare=>"cloudflare",
+            DnsProviderKind.Hetzner=>"hetzner",DnsProviderKind.Porkbun=>"porkbun",
+            DnsProviderKind.Desec=>"desec",DnsProviderKind.DigitalOcean=>"digitalocean",
+            DnsProviderKind.Bunny=>"bunny",_=>""
+        };
+        string? json=RustCore.ParseDnsProviderJson(provider,"zones",body);
+        if(string.IsNullOrWhiteSpace(json))return false;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            if(document.RootElement.ValueKind!=JsonValueKind.Array)return false;
+            var parsed=new List<DnsZoneInfo>();
+            foreach(JsonElement item in document.RootElement.EnumerateArray())
+            {
+                string name=NativeProviderString(item,"name");
+                if(name.Length==0)continue;
+                IReadOnlyList<string>? nameServers=null;
+                if(item.TryGetProperty("name_servers",out JsonElement servers)&&servers.ValueKind==JsonValueKind.Array)
+                {
+                    var values=servers.EnumerateArray().Where(v=>v.ValueKind==JsonValueKind.String).Select(v=>v.GetString()??"").Where(v=>v.Length>0).ToList();
+                    if(values.Count>0)nameServers=values;
+                }
+                parsed.Add(new DnsZoneInfo(Kind,NativeProviderString(item,"id"),TrimDot(name),
+                    NativeProviderString(item,"status"),
+                    item.TryGetProperty("is_private",out JsonElement privateElement)&&privateElement.ValueKind==JsonValueKind.True,
+                    NativeProviderInt(item,"record_count")??0,nameServers));
+            }
+            zones=parsed;return true;
+        }
+        catch(JsonException){return false;}
+    }
+
+    protected bool TryParseNativeRecords(string body,string zoneId,string zoneName,out IReadOnlyList<DnsRecordInfo> records)
+    {
+        records=[];
+        string provider=Kind switch
+        {
+            DnsProviderKind.Cloudflare=>"cloudflare",
+            DnsProviderKind.Hetzner=>"hetzner",DnsProviderKind.Porkbun=>"porkbun",
+            DnsProviderKind.Desec=>"desec",DnsProviderKind.DigitalOcean=>"digitalocean",
+            DnsProviderKind.Bunny=>"bunny",_=>""
+        };
+        string? json=RustCore.ParseDnsProviderJson(provider,"records",body,zoneName);
+        if(string.IsNullOrWhiteSpace(json))return false;
+        try
+        {
+            using JsonDocument document=JsonDocument.Parse(json);
+            if(document.RootElement.ValueKind!=JsonValueKind.Array)return false;
+            var parsed=new List<DnsRecordInfo>();
+            foreach(JsonElement item in document.RootElement.EnumerateArray())
+            {
+                parsed.Add(new DnsRecordInfo(
+                    Kind,zoneId,TrimDot(zoneName),NativeProviderString(item,"id"),NativeProviderString(item,"type"),
+                    NativeProviderString(item,"name"),NativeProviderString(item,"content"),
+                    NativeProviderInt(item,"ttl")??0,NativeProviderInt(item,"priority"),
+                    item.TryGetProperty("proxied",out JsonElement proxied)&&proxied.ValueKind==JsonValueKind.True,
+                    item.TryGetProperty("disabled",out JsonElement disabled)&&disabled.ValueKind==JsonValueKind.True,
+                    NativeProviderInt(item,"flags"),NativeProviderString(item,"tag") is {Length:>0} tag?tag:null,
+                    NativeProviderInt(item,"port"),NativeProviderInt(item,"weight")));
+            }
+            records=parsed;return true;
+        }
+        catch(JsonException){return false;}
+    }
+
+    private static string NativeProviderString(JsonElement item,string name)=>
+        item.TryGetProperty(name,out JsonElement value)&&value.ValueKind==JsonValueKind.String?value.GetString()??"": "";
+    private static int? NativeProviderInt(JsonElement item,string name)=>
+        item.TryGetProperty(name,out JsonElement value)&&value.ValueKind!=JsonValueKind.Null&&value.TryGetInt32(out int parsed)?parsed:null;
+
     protected static bool HasNextPage(JsonElement root)
     {
         if (!root.TryGetProperty("links", out JsonElement links) || links.ValueKind != JsonValueKind.Object)
@@ -604,6 +648,12 @@ internal sealed class CloudflareDnsClient : DnsProviderClientBase
             DnsResponse response = await GetAsync($"zones?per_page=50&page={page}", ct);
             using JsonDocument doc = ParseJson(response.Body);
             EnsureSuccess(doc.RootElement, response.Body);
+            if(TryParseNativeZones(response.Body,out IReadOnlyList<DnsZoneInfo> nativeZones))
+            {
+                foreach(DnsZoneInfo zone in nativeZones){if(all.Count>=MaxRecords)break;all.Add(zone);}
+                if(all.Count>=MaxRecords||page>=TotalPages(doc.RootElement))break;
+                continue;
+            }
             if (!doc.RootElement.TryGetProperty("result", out JsonElement result) || result.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("Cloudflare returned a zones response without a result array.");
 
@@ -634,6 +684,12 @@ internal sealed class CloudflareDnsClient : DnsProviderClientBase
             DnsResponse response = await GetAsync($"zones/{Uri.EscapeDataString(zoneId)}/dns_records?per_page=100&page={page}", ct);
             using JsonDocument doc = ParseJson(response.Body);
             EnsureSuccess(doc.RootElement, response.Body);
+            if(TryParseNativeRecords(response.Body,zoneId,zone,out IReadOnlyList<DnsRecordInfo> nativeRecords))
+            {
+                foreach(DnsRecordInfo record in nativeRecords){if(all.Count>=MaxRecords)break;all.Add(record);}
+                if(all.Count>=MaxRecords||page>=TotalPages(doc.RootElement))break;
+                continue;
+            }
             if (!doc.RootElement.TryGetProperty("result", out JsonElement result) || result.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("Cloudflare returned a records response without a result array.");
 
@@ -733,6 +789,12 @@ internal sealed class DigitalOceanDnsClient : DnsProviderClientBase
         {
             DnsResponse response = await GetAsync($"domains?page={page}&per_page=200", ct);
             using JsonDocument doc = ParseJson(response.Body);
+            if(TryParseNativeZones(response.Body,out IReadOnlyList<DnsZoneInfo> nativeZones))
+            {
+                foreach(DnsZoneInfo zone in nativeZones){if(all.Count>=MaxRecords)break;all.Add(zone);}
+                if(all.Count>=MaxRecords||!HasNextPage(doc.RootElement))break;
+                continue;
+            }
             if (!doc.RootElement.TryGetProperty("domains", out JsonElement domains) || domains.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("DigitalOcean returned a domains response without a domains array.");
 
@@ -763,6 +825,12 @@ internal sealed class DigitalOceanDnsClient : DnsProviderClientBase
         {
             DnsResponse response = await GetAsync($"domains/{Uri.EscapeDataString(zone)}/records?page={page}&per_page=200", ct);
             using JsonDocument doc = ParseJson(response.Body);
+            if(TryParseNativeRecords(response.Body,zoneId,zone,out IReadOnlyList<DnsRecordInfo> nativeRecords))
+            {
+                foreach(DnsRecordInfo record in nativeRecords){if(all.Count>=MaxRecords)break;all.Add(record);}
+                if(all.Count>=MaxRecords||!HasNextPage(doc.RootElement))break;
+                continue;
+            }
             if (!doc.RootElement.TryGetProperty("domain_records", out JsonElement records) || records.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("DigitalOcean returned a records response without a domain_records array.");
 
@@ -860,6 +928,12 @@ internal sealed class HetznerDnsClient : DnsProviderClientBase
         {
             DnsResponse response = await GetAsync($"zones?page={page}&per_page=50", ct);
             using JsonDocument doc = ParseJson(response.Body);
+            if(TryParseNativeZones(response.Body,out IReadOnlyList<DnsZoneInfo> nativeZones))
+            {
+                foreach(DnsZoneInfo zone in nativeZones){if(all.Count>=MaxRecords)break;all.Add(zone);}
+                if(all.Count>=MaxRecords||!HetznerHasNext(doc.RootElement,page))break;
+                continue;
+            }
             if (!doc.RootElement.TryGetProperty("zones", out JsonElement zones) || zones.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("Hetzner Cloud returned a zones response without a zones array.");
 
@@ -887,6 +961,12 @@ internal sealed class HetznerDnsClient : DnsProviderClientBase
         {
             DnsResponse response = await GetAsync($"zones/{Uri.EscapeDataString(zoneId)}/rrsets?page={page}&per_page=50", ct);
             using JsonDocument doc = ParseJson(response.Body);
+            if(TryParseNativeRecords(response.Body,zoneId,zone,out IReadOnlyList<DnsRecordInfo> nativeRecords))
+            {
+                foreach(DnsRecordInfo record in nativeRecords){if(all.Count>=MaxRecords)break;all.Add(record);}
+                if(all.Count>=MaxRecords||!HetznerHasNext(doc.RootElement,page))break;
+                continue;
+            }
             if (!doc.RootElement.TryGetProperty("rrsets", out JsonElement rrsets) || rrsets.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("Hetzner Cloud returned a records response without an rrsets array.");
 
@@ -1010,6 +1090,13 @@ internal sealed class PorkbunDnsClient : DnsProviderClientBase
             DnsResponse response = await GetAsync($"domain/listAll?start={start}&count={PageSize}", ct);
             using JsonDocument doc = ParseJson(response.Body);
             EnsureSuccess(doc.RootElement, response.Body);
+            if(TryParseNativeZones(response.Body,out IReadOnlyList<DnsZoneInfo> nativeZones))
+            {
+                foreach(DnsZoneInfo zone in nativeZones){if(all.Count>=MaxRecords)break;all.Add(zone);}
+                int received=doc.RootElement.GetProperty("domains").GetArrayLength();
+                if(all.Count>=MaxRecords||received<PageSize)break;
+                start+=received;continue;
+            }
             if (!doc.RootElement.TryGetProperty("domains", out JsonElement domains) || domains.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("Porkbun returned a domains response without a domains array.");
 
@@ -1039,6 +1126,8 @@ internal sealed class PorkbunDnsClient : DnsProviderClientBase
         DnsResponse response = await GetAsync($"dns/retrieve/{Uri.EscapeDataString(zone)}", ct);
         using JsonDocument doc = ParseJson(response.Body);
         EnsureSuccess(doc.RootElement, response.Body);
+        if(TryParseNativeRecords(response.Body,zoneId,zone,out IReadOnlyList<DnsRecordInfo> nativeRecords))
+            return SortRecords(nativeRecords.ToList());
         if (!doc.RootElement.TryGetProperty("records", out JsonElement records) || records.ValueKind != JsonValueKind.Array)
             throw InvalidResponse("Porkbun returned a records response without a records array.");
 
@@ -1119,6 +1208,12 @@ internal sealed class DesecDnsClient : DnsProviderClientBase
         {
             DnsResponse response = await GetAsync(next, ct);
             using JsonDocument doc = ParseJson(response.Body);
+            if(TryParseNativeZones(response.Body,out IReadOnlyList<DnsZoneInfo> nativeZones))
+            {
+                foreach(DnsZoneInfo zone in nativeZones){if(all.Count>=MaxRecords)break;all.Add(zone);}
+                if(all.Count>=MaxRecords)break;
+                next=response.NextLink;continue;
+            }
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("deSEC returned a domains response that is not an array.");
 
@@ -1165,6 +1260,12 @@ internal sealed class DesecDnsClient : DnsProviderClientBase
         {
             DnsResponse response = await GetAsync(next, ct);
             using JsonDocument doc = ParseJson(response.Body);
+            if(TryParseNativeRecords(response.Body,zoneId,zone,out IReadOnlyList<DnsRecordInfo> nativeRecords))
+            {
+                foreach(DnsRecordInfo record in nativeRecords){if(all.Count>=MaxRecords)break;all.Add(record);}
+                if(all.Count>=MaxRecords)break;
+                next=response.NextLink;continue;
+            }
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
                 throw InvalidResponse("deSEC returned an rrsets response that is not an array.");
 
@@ -1229,6 +1330,12 @@ internal sealed class BunnyDnsClient : DnsProviderClientBase
         {
             DnsResponse response = await GetAsync($"dnszone?page={page}&perPage={PageSize}", ct);
             using JsonDocument doc = ParseJson(response.Body);
+            if(TryParseNativeZones(response.Body,out IReadOnlyList<DnsZoneInfo> nativeZones))
+            {
+                foreach(DnsZoneInfo zone in nativeZones){if(all.Count>=MaxRecords)break;all.Add(zone);}
+                if(all.Count>=MaxRecords||ZonesElement(doc.RootElement).GetArrayLength()<PageSize)break;
+                continue;
+            }
             JsonElement zones = ZonesElement(doc.RootElement);
             int count = zones.ValueKind == JsonValueKind.Array ? zones.GetArrayLength() : 0;
 
@@ -1280,6 +1387,8 @@ internal sealed class BunnyDnsClient : DnsProviderClientBase
 
         DnsResponse response = await GetAsync($"dnszone/{Uri.EscapeDataString(zoneId)}/records", ct);
         using JsonDocument doc = ParseJson(response.Body);
+        if(TryParseNativeRecords(response.Body,zoneId,zoneName,out IReadOnlyList<DnsRecordInfo> nativeRecords))
+            return SortRecords(nativeRecords.ToList());
         JsonElement records = RecordsElement(doc.RootElement);
         if (records.ValueKind != JsonValueKind.Array)
             throw InvalidResponse("Bunny DNS returned a records response that is not an array.");
@@ -1381,392 +1490,3 @@ internal sealed class BunnyDnsClient : DnsProviderClientBase
         _ => "TYPE" + type.ToString(CultureInfo.InvariantCulture)
     };
 }
-
-internal sealed class Route53DnsClient : DnsProviderClientBase
-{
-    private const string Endpoint = "https://route53.amazonaws.com/";
-    private const string ApiVersion = "2013-04-01";
-    private static readonly string EmptyPayloadHash = Convert.ToHexString(SHA256.HashData(Array.Empty<byte>())).ToLowerInvariant();
-
-    private readonly string _region;
-    private readonly string _secretKey;
-    private readonly string? _sessionToken;
-
-    public Route53DnsClient(
-        string accessKeyId,
-        string? secretKey,
-        string? region,
-        HttpMessageHandler? handler,
-        string? sessionToken = null)
-        : base(DnsProviderKind.Route53, "Route 53", accessKeyId, secretKey, Endpoint, "route53.amazonaws.com", handler, sessionToken)
-    {
-        if (string.IsNullOrWhiteSpace(accessKeyId))
-            throw new ArgumentException("Route 53 requires an AWS access key id.", nameof(accessKeyId));
-        if (string.IsNullOrWhiteSpace(secretKey))
-            throw new ArgumentException("Route 53 requires an AWS secret access key.", nameof(secretKey));
-
-        _secretKey = secretKey;
-        _sessionToken = string.IsNullOrWhiteSpace(sessionToken) ? null : sessionToken.Trim();
-        _region = string.IsNullOrWhiteSpace(region) ? "us-east-1" : region.Trim();
-        if (!IsSafeRegion(_region))
-            throw new ArgumentException("Invalid AWS region.", nameof(region));
-    }
-
-    protected override void ApplyAuthorization(HttpRequestMessage request) =>
-        throw new InvalidOperationException("Route 53 requests must be signed with AWS Signature Version 4.");
-
-    public override async Task<IReadOnlyList<DnsZoneInfo>> ListZonesAsync(CancellationToken ct = default)
-    {
-        List<DnsZoneInfo> all = [];
-        string? marker = null;
-        for (int page = 1; page <= MaxPages; page++)
-        {
-            string path = $"{ApiVersion}/hostedzone?maxitems=100";
-            if (!string.IsNullOrWhiteSpace(marker))
-                path += "&marker=" + Uri.EscapeDataString(marker);
-
-            XDocument doc = ParseXml(await GetSignedAsync(path, ct));
-            XElement root = doc.Root ?? throw InvalidResponse("Route 53 returned an empty XML response.");
-            foreach (XElement zone in root.Descendants().Where(e => e.Name.LocalName == "HostedZone"))
-            {
-                if (all.Count >= MaxRecords)
-                    break;
-                all.Add(ParseZone(zone));
-            }
-
-            if (all.Count >= MaxRecords)
-                break;
-            bool truncated = string.Equals(Value(root, "IsTruncated"), "true", StringComparison.OrdinalIgnoreCase);
-            marker = Value(root, "NextMarker");
-            if (!truncated || string.IsNullOrWhiteSpace(marker))
-                break;
-        }
-        return all.OrderBy(z => z.Name, StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    public override async Task<IReadOnlyList<DnsRecordInfo>> ListRecordsAsync(string zoneId, string zoneName, CancellationToken ct = default)
-    {
-        string id = NormalizeHostedZoneId(zoneId);
-        if (!IsSafeSegment(id))
-            throw new ArgumentException("Invalid Route 53 hosted zone id.", nameof(zoneId));
-
-        string zone = TrimDot(zoneName);
-        List<DnsRecordInfo> all = [];
-        string? nextName = null;
-        string? nextType = null;
-        string? nextIdentifier = null;
-
-        for (int page = 1; page <= MaxPages; page++)
-        {
-            string path = BuildRecordsPath(id, nextName, nextType, nextIdentifier);
-            XDocument doc = ParseXml(await GetSignedAsync(path, ct));
-            XElement root = doc.Root ?? throw InvalidResponse("Route 53 returned an empty XML response.");
-
-            foreach (XElement rrset in root.Descendants().Where(e => e.Name.LocalName == "ResourceRecordSet"))
-            {
-                if (all.Count >= MaxRecords)
-                    break;
-                ParseRecordSet(rrset, id, zone, all);
-            }
-
-            if (all.Count >= MaxRecords)
-                break;
-            bool truncated = string.Equals(Value(root, "IsTruncated"), "true", StringComparison.OrdinalIgnoreCase);
-            nextName = Value(root, "NextRecordName");
-            nextType = Value(root, "NextRecordType");
-            nextIdentifier = Value(root, "NextRecordIdentifier");
-            if (!truncated || string.IsNullOrWhiteSpace(nextName) || string.IsNullOrWhiteSpace(nextType))
-                break;
-        }
-        return SortRecords(all);
-    }
-
-    private static DnsZoneInfo ParseZone(XElement zone)
-    {
-        string id = NormalizeHostedZoneId(Value(zone, "Id"));
-        if (!IsSafeSegment(id))
-            throw new DnsProviderException(DnsProviderKind.Route53, "Route 53 returned a hosted zone without a valid id.");
-
-        List<string>? nameServers = zone.Descendants()
-            .Where(e => e.Name.LocalName == "NameServer")
-            .Select(e => e.Value.Trim())
-            .Where(v => v.Length > 0)
-            .ToList();
-
-        bool isPrivate = bool.TryParse(zone.Descendants().FirstOrDefault(e => e.Name.LocalName == "PrivateZone")?.Value, out bool parsed) && parsed;
-        _ = int.TryParse(Value(zone, "ResourceRecordSetCount"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int recordCount);
-        return new DnsZoneInfo(
-            DnsProviderKind.Route53,
-            id,
-            TrimDot(Value(zone, "Name")),
-            "",
-            isPrivate,
-            recordCount,
-            nameServers is { Count: > 0 } ? nameServers : null);
-    }
-
-    private void ParseRecordSet(XElement rrset, string zoneId, string zoneName, List<DnsRecordInfo> records)
-    {
-        string name = NormalizeName(Value(rrset, "Name"), zoneName);
-        string type = NormalizeType(Value(rrset, "Type"));
-        _ = int.TryParse(Value(rrset, "TTL"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ttl);
-        string? setIdentifier = OptionalXmlValue(rrset, "SetIdentifier");
-        int? routingWeight = OptionalXmlInt(rrset, "Weight");
-        string? failover = OptionalXmlValue(rrset, "Failover");
-        string? region = OptionalXmlValue(rrset, "Region");
-        string? healthCheckId = OptionalXmlValue(rrset, "HealthCheckId");
-        bool multiValueAnswer = bool.TryParse(Value(rrset, "MultiValueAnswer"), out bool parsedMultiValue) && parsedMultiValue;
-        XElement? geoLocation = rrset.Elements().FirstOrDefault(e => e.Name.LocalName == "GeoLocation");
-        string? geoContinentCode = geoLocation is null ? null : OptionalXmlValue(geoLocation, "ContinentCode");
-        string? geoCountryCode = geoLocation is null ? null : OptionalXmlValue(geoLocation, "CountryCode");
-        string? geoSubdivisionCode = geoLocation is null ? null : OptionalXmlValue(geoLocation, "SubdivisionCode");
-        string routingPolicy =
-            rrset.Elements().Any(e => e.Name.LocalName == "Weight") ? "WEIGHTED" :
-            geoLocation is not null ? "GEO" :
-            failover is not null ? "FAILOVER" :
-            region is not null ? "LATENCY" :
-            multiValueAnswer ? "MULTIVALUE" : "SIMPLE";
-
-        XElement? alias = rrset.Elements().FirstOrDefault(e => e.Name.LocalName == "AliasTarget");
-        string? aliasTarget = alias is null ? null : OptionalXmlValue(alias, "DNSName");
-        if (aliasTarget is not null)
-            aliasTarget = TrimDot(aliasTarget);
-        string? rawAliasHostedZoneId = alias is null ? null : OptionalXmlValue(alias, "HostedZoneId");
-        string? aliasHostedZoneId = rawAliasHostedZoneId is null ? null : NormalizeHostedZoneId(rawAliasHostedZoneId);
-        bool? aliasEvaluateTargetHealth = alias is not null && OptionalXmlBool(alias, "EvaluateTargetHealth") is { } evaluate
-            ? evaluate
-            : null;
-
-        List<string> values = rrset.Descendants()
-            .Where(e => e.Name.LocalName == "ResourceRecord")
-            .Select(e => Value(e, "Value"))
-            .Where(v => v.Length > 0)
-            .ToList();
-        if (values.Count == 0 && aliasTarget is not null)
-            values.Add(aliasTarget);
-        if (values.Count == 0)
-            return;
-
-        for (int i = 0; i < values.Count; i++)
-        {
-            if (records.Count >= MaxRecords)
-                return;
-            string content = values[i];
-            int? priority = null;
-            int? weight = routingWeight;
-            int? port = null;
-
-            if (type == "MX")
-                ParseMx(content, out content, out priority);
-            else if (type == "SRV")
-            {
-                ParseSrv(content, out content, out priority, out int? recordWeight, out port);
-                weight ??= recordWeight;
-            }
-            else if (type is "CNAME" or "NS" or "PTR")
-                content = TrimDot(content);
-            else if (type == "TXT")
-                content = UnquoteTxt(content);
-
-            if (aliasTarget is not null)
-            {
-                content = aliasTarget;
-                ttl = 0;
-            }
-
-            string id = $"{name}|{type}";
-            if (setIdentifier is not null)
-                id += "|" + setIdentifier;
-            if (i > 0)
-                id += "|" + i.ToString(CultureInfo.InvariantCulture);
-
-            records.Add(new DnsRecordInfo(
-                Kind,
-                zoneId,
-                zoneName,
-                id,
-                type,
-                name,
-                content,
-                ttl,
-                priority,
-                false,
-                false,
-                null,
-                null,
-                port,
-                weight)
-            {
-                AliasTarget = aliasTarget,
-                AliasHostedZoneId = aliasHostedZoneId,
-                AliasEvaluateTargetHealth = aliasEvaluateTargetHealth,
-                IsAlias = alias is not null,
-                SetIdentifier = setIdentifier,
-                RoutingPolicy = routingPolicy,
-                Failover = failover,
-                Region = region,
-                HealthCheckId = healthCheckId,
-                MultiValueAnswer = multiValueAnswer,
-                GeoContinentCode = geoContinentCode,
-                GeoCountryCode = geoCountryCode,
-                GeoSubdivisionCode = geoSubdivisionCode
-            });
-        }
-    }
-
-    private static void ParseMx(string value, out string content, out int? priority)
-    {
-        content = value;
-        priority = null;
-        string[] parts = value.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
-        {
-            priority = parsed;
-            content = TrimDot(parts[1]);
-        }
-    }
-
-    private static void ParseSrv(string value, out string content, out int? priority, out int? weight, out int? port)
-    {
-        content = value;
-        priority = null;
-        weight = null;
-        port = null;
-        string[] parts = value.Split(' ', 4, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 4
-            && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPriority)
-            && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedWeight)
-            && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPort))
-        {
-            priority = parsedPriority;
-            weight = parsedWeight;
-            port = parsedPort;
-            content = TrimDot(parts[3]);
-        }
-    }
-
-    private static string BuildRecordsPath(string zoneId, string? nextName, string? nextType, string? nextIdentifier)
-    {
-        var path = new StringBuilder($"{ApiVersion}/hostedzone/{Uri.EscapeDataString(zoneId)}/rrset?maxitems=300");
-        if (!string.IsNullOrWhiteSpace(nextName) && !string.IsNullOrWhiteSpace(nextType))
-        {
-            path.Append("&name=").Append(Uri.EscapeDataString(nextName));
-            path.Append("&type=").Append(Uri.EscapeDataString(nextType));
-            if (!string.IsNullOrWhiteSpace(nextIdentifier))
-                path.Append("&identifier=").Append(Uri.EscapeDataString(nextIdentifier));
-        }
-        return path.ToString();
-    }
-
-    private async Task<string> GetSignedAsync(string pathAndQuery, CancellationToken ct)
-    {
-        var uri = new Uri(new Uri(Endpoint, UriKind.Absolute), pathAndQuery);
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        Sign(request, uri);
-        DnsResponse response = await SendAsync(request, ct);
-        return response.Body;
-    }
-
-    private void Sign(HttpRequestMessage request, Uri uri)
-    {
-        string amzDate = DateTimeOffset.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
-        string dateStamp = amzDate[..8];
-        string canonicalQuery = CanonicalQuery(uri.Query);
-        var canonicalHeadersBuilder = new StringBuilder()
-            .Append("host:").Append(uri.Host).Append('\n')
-            .Append("x-amz-content-sha256:").Append(EmptyPayloadHash).Append('\n')
-            .Append("x-amz-date:").Append(amzDate).Append('\n');
-        string signedHeaders = "host;x-amz-content-sha256;x-amz-date";
-        if (_sessionToken is not null)
-        {
-            canonicalHeadersBuilder.Append("x-amz-security-token:").Append(_sessionToken).Append('\n'); // allowlist: required SigV4 canonical header; never logged or exported.
-            signedHeaders += ";x-amz-security-token";
-        }
-        string canonicalHeaders = canonicalHeadersBuilder.ToString();
-        string canonicalRequest = $"GET\n{uri.AbsolutePath}\n{canonicalQuery}\n{canonicalHeaders}\n{signedHeaders}\n{EmptyPayloadHash}";
-        string scope = $"{dateStamp}/{_region}/route53/aws4_request";
-        string stringToSign = $"AWS4-HMAC-SHA256\n{amzDate}\n{scope}\n{Sha256Hex(canonicalRequest)}";
-
-        byte[] signingKey = Hmac(Hmac(Hmac(Hmac(Encoding.UTF8.GetBytes("AWS4" + _secretKey), dateStamp), _region), "route53"), "aws4_request");
-        string signature = Convert.ToHexString(Hmac(signingKey, stringToSign)).ToLowerInvariant();
-
-        request.Headers.TryAddWithoutValidation("x-amz-date", amzDate);
-        request.Headers.TryAddWithoutValidation("x-amz-content-sha256", EmptyPayloadHash);
-        if (_sessionToken is not null)
-            request.Headers.TryAddWithoutValidation("x-amz-security-token", _sessionToken);
-        request.Headers.TryAddWithoutValidation("Authorization",
-            $"AWS4-HMAC-SHA256 Credential={Token}/{scope}, SignedHeaders={signedHeaders}, Signature={signature}");
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
-    }
-
-    private static string CanonicalQuery(string query)
-    {
-        if (query.Length <= 1)
-            return "";
-        var parameters = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (string pair in query[1..].Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            int equals = pair.IndexOf('=', StringComparison.Ordinal);
-            string key = equals < 0 ? pair : pair[..equals];
-            string value = equals < 0 ? "" : pair[(equals + 1)..];
-            parameters[key] = value;
-        }
-        return string.Join("&", parameters.Select(kv => kv.Key + "=" + kv.Value));
-    }
-
-    private static string Sha256Hex(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-
-    private static byte[] Hmac(byte[] key, string value) =>
-        HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value));
-
-    private static bool IsSafeRegion(string region)
-    {
-        if (region.Length == 0 || region.Length > 64)
-            return false;
-        foreach (char c in region)
-        {
-            if (!char.IsLetterOrDigit(c) && c != '-')
-                return false;
-        }
-        return true;
-    }
-
-    private XDocument ParseXml(string body)
-    {
-        try
-        {
-            return XDocument.Parse(body, LoadOptions.None);
-        }
-        catch (System.Xml.XmlException)
-        {
-            throw new DnsProviderException(Kind, "Route 53 returned an unreadable XML response.");
-        }
-    }
-
-    private static string Value(XElement element, string localName) =>
-        element.Elements().FirstOrDefault(e => e.Name.LocalName == localName)?.Value ?? "";
-
-    private static string? OptionalXmlValue(XElement element, string localName)
-    {
-        string? value = element.Elements().FirstOrDefault(e => e.Name.LocalName == localName)?.Value;
-        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    }
-
-    private static int? OptionalXmlInt(XElement element, string localName) =>
-        int.TryParse(Value(element, localName), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : null;
-
-    private static bool? OptionalXmlBool(XElement element, string localName) =>
-        bool.TryParse(Value(element, localName), out bool value) ? value : null;
-
-    private static string NormalizeHostedZoneId(string? id)
-    {
-        string value = (id ?? "").Trim();
-        if (value.StartsWith("/hostedzone/", StringComparison.OrdinalIgnoreCase))
-            value = value["/hostedzone/".Length..];
-        else if (value.StartsWith("hostedzone/", StringComparison.OrdinalIgnoreCase))
-            value = value["hostedzone/".Length..];
-        return value;
-    }
-}
-

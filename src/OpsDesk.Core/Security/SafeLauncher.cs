@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using OpsDesk.Core.Logging;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Security;
 
@@ -20,6 +21,7 @@ public static class SafeLauncher
             return false;
 
         string trimmed = url.Trim();
+        _ = RustCore.TryValidateBrowserUri(trimmed);
         if (trimmed.Any(char.IsControl) || !Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? parsed))
         {
             AppLog.Warn("Security", LogEvents.ActionFailed, "Blocked malformed external URL launch.");
@@ -75,6 +77,7 @@ public static class SafeLauncher
 
         try
         {
+            _ = RustCore.TryValidateDirectoryPath(directoryPath);
             if (directoryPath.Any(char.IsControl) || directoryPath.TrimStart().StartsWith(@"\\", StringComparison.Ordinal)
                 || directoryPath.TrimStart().StartsWith("//", StringComparison.Ordinal))
             {

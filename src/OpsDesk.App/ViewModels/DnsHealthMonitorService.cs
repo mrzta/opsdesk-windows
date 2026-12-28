@@ -46,11 +46,10 @@ public sealed class DnsHealthMonitorService
                 ct.ThrowIfCancellationRequested();
                 string? token = _store.Token(credential);
                 string? secret = _store.Secret(credential);
-                string? session = _store.SessionToken(credential);
                 if (string.IsNullOrWhiteSpace(token) || credential.HasUnreadableSecrets) continue;
                 try
                 {
-                    using IDnsProviderClient client = DnsProviderClients.Create(credential.Kind, token, secret, credential.Region, sessionToken: session);
+                    using IDnsProviderClient client = DnsProviderClients.Create(credential.Kind, token, secret);
                     IReadOnlyList<DnsZoneInfo> zones = await client.ListZonesAsync(ct);
                     foreach (DnsZoneInfo zone in zones)
                     {

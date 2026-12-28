@@ -1,5 +1,7 @@
 using System.Text;
 using OpsDesk.Core.Connectors;
+using OpsDesk.Core.NativeInterop;
+using System.Text.Json;
 
 namespace OpsDesk.Core.Containers;
 
@@ -32,64 +34,31 @@ public static class StackUpdatePlanner
 
     public static string Script(IEnumerable<StackTarget> stacks, bool stopOnFirstFailure = true)
     {
-        var sb = new StringBuilder();
-        sb.Append("E=docker; command -v docker >/dev/null 2>&1 || E=podman\n");
-        sb.Append("stop=0; failed=''\n");
-        foreach (StackTarget t in stacks)
-        {
-            string name = RemoteActionCommands.ShellQuote(RemoteActionCommands.ValidateToken(t.Name, "Stack"));
-            string dir = RemoteActionCommands.ShellQuote(RemoteActionCommands.ValidateToken(t.WorkingDir, "Working directory"));
-            sb.Append($"if [ $stop -eq 0 ]; then\n");
-            sb.Append($"  echo \"@@STACK|\"{name}\"|start\"\n");
-            sb.Append($"  $E ps -a --filter label=com.docker.compose.project={name} --format '@@OLD|'{name}'|{{{{.Image}}}}|{{{{.ID}}}}' </dev/null 2>/dev/null\n");
-            sb.Append($"  if (cd {dir} && $E compose pull --ignore-buildable 2>&1 && $E compose up -d --remove-orphans 2>&1) </dev/null; then\n");
-            sb.Append($"    echo \"@@STACK|\"{name}\"|ok\"\n");
-            sb.Append("  else\n");
-            sb.Append($"    rc=$?; echo \"@@STACK|\"{name}\"|fail|$rc\"; failed=\"$failed {name}\"\n");
-            if (stopOnFirstFailure) sb.Append("    stop=1\n");
-            sb.Append("  fi\nfi\n");
-        }
-
-        sb.Append("if [ -n \"$failed\" ]; then echo \"FAILED stacks:$failed\"; exit 1; fi\necho \"All stacks updated\"\n");
-        return sb.ToString();
+        string json = JsonSerializer.Serialize(stacks.Select(s => new { name = s.Name, working_dir = s.WorkingDir }).ToArray());
+        return RustCore.ContainerStackScript(json, stopOnFirstFailure ? 1 : 0)
+            ?? throw new ArgumentException("Stack names and folders cannot be empty or contain control characters.", nameof(stacks));
     }
 
     /// <summary>Stacks named in the plan but never started (after stop-on-first-failure) are NotRun.</summary>
     public static StackUpdateSummary Parse(string output, IEnumerable<string> planned)
     {
-        var state = new Dictionary<string, StackUpdateState>();
-        var error = new Dictionary<string, List<string>>();
-        var old = new Dictionary<string, List<(string, string)>>();
-        string? current = null;
-        foreach (string raw in output.Split('\n'))
+        string native = RustCore.ContainerStackParse(output, JsonSerializer.Serialize(planned.ToArray()));
+        using JsonDocument doc = JsonDocument.Parse(native);
+        var stacks = doc.RootElement.GetProperty("stacks").EnumerateArray().Select(i =>
         {
-            string line = raw.TrimEnd('\r');
-            string[] f = line.Split('|');
-            if (f[0] == "@@STACK" && f.Length >= 3)
+            StackUpdateState state = i.GetProperty("state").GetString() switch
             {
-                current = f[1];
-                state[current] = f[2] switch { "ok" => StackUpdateState.Updated, "fail" => StackUpdateState.Failed, _ => StackUpdateState.Pending };
-            }
-            else if (f[0] == "@@OLD" && f.Length >= 4)
-            {
-                if (!old.TryGetValue(f[1], out var l)) old[f[1]] = l = [];
-                l.Add((f[2], f[3]));
-            }
-            else if (current is not null && line.Trim().Length > 0 && !line.StartsWith("FAILED stacks", StringComparison.Ordinal) && state[current] != StackUpdateState.Updated)
-            {
-                if (!error.TryGetValue(current, out var l)) error[current] = l = [];
-                l.Add(line.Trim());
-                if (l.Count > 6) l.RemoveAt(0);
-            }
-        }
-
-        var results = planned.Select(n =>
-        {
-            StackUpdateState s = state.TryGetValue(n, out var st) ? st : StackUpdateState.NotRun;
-            string err = s == StackUpdateState.Failed && error.TryGetValue(n, out var e) ? string.Join('\n', e.TakeLast(3)) : "";
-            return new StackUpdateResult(n, s, err, old.TryGetValue(n, out var o) ? o : []);
+                "updated" => StackUpdateState.Updated,
+                "failed" => StackUpdateState.Failed,
+                "pending" => StackUpdateState.Pending,
+                _ => StackUpdateState.NotRun
+            };
+            var old = i.GetProperty("old_images").EnumerateArray().Select(o =>
+                (o.GetProperty("image").GetString() ?? "", o.GetProperty("old_id").GetString() ?? "")).ToList();
+            return new StackUpdateResult(i.GetProperty("stack").GetString() ?? "", state,
+                i.GetProperty("error").GetString() ?? "", old);
         }).ToList();
-        return new StackUpdateSummary(results);
+        return new StackUpdateSummary(stacks);
     }
 
     /// <summary>Retry plan: failed and never-run stacks only.</summary>
@@ -99,16 +68,8 @@ public static class StackUpdatePlanner
     /// <summary>Re-tags each image to the ID it had before the update, then recreates. Only possible while the old image layers still exist.</summary>
     public static string RollbackScript(StackTarget t, StackUpdateResult r)
     {
-        var sb = new StringBuilder("E=docker; command -v docker >/dev/null 2>&1 || E=podman\n");
-        foreach ((string image, string oldId) in r.OldImages.Distinct())
-        {
-            if (image.Length == 0 || oldId.Length == 0 || image.Any(char.IsControl)) continue;
-            sb.Append($"$E image inspect {RemoteActionCommands.ShellQuote(oldId)} >/dev/null 2>&1 && ");
-            sb.Append($"$E tag {RemoteActionCommands.ShellQuote(oldId)} {RemoteActionCommands.ShellQuote(image)}\n");
-        }
-
-        sb.Append($"cd {RemoteActionCommands.ShellQuote(t.WorkingDir)} && $E compose up -d --force-recreate\n");
-        return sb.ToString();
+        string old = JsonSerializer.Serialize(r.OldImages.Select(o => new { image = o.Image, old_id = o.OldId }).ToArray());
+        return RustCore.ContainerStackRollback(t.WorkingDir, old) ?? "";
     }
 }
 
@@ -126,32 +87,28 @@ public sealed class ImageUpdateChecker
     /// <summary>Script printing "@@U|image|remoteDigest" per distinct image; sleeps briefly between lookups to respect registry rate limits.</summary>
     public static string Script(IEnumerable<string> images)
     {
-        var sb = new StringBuilder("E=docker; command -v docker >/dev/null 2>&1 || E=podman\n");
-        foreach (string image in images.Distinct().Take(MaxImagesPerRun))
-        {
-            if (image.Length == 0 || image.Any(char.IsControl) || image.StartsWith('-')) continue;
-            string q = RemoteActionCommands.ShellQuote(image);
-            sb.Append($"d=$(timeout 20 $E buildx imagetools inspect {q} 2>/dev/null </dev/null | awk '/^Digest:/{{print $2; exit}}')\n");
-            sb.Append($"[ -z \"$d\" ] && command -v skopeo >/dev/null 2>&1 && d=$(timeout 20 skopeo inspect --format '{{{{.Digest}}}}' docker://{q} 2>/dev/null </dev/null)\n");
-            sb.Append($"printf '@@U|%s|%s\\n' {q} \"$d\"\nsleep 0.3\n");
-        }
-
-        return sb.ToString();
+        return RustCore.ContainerUpdateScript(JsonSerializer.Serialize(images.Distinct().Take(MaxImagesPerRun).ToArray())) ?? "";
     }
 
     /// <summary>Available when the registry digest is known and is not among the image's local repo digests.</summary>
     public static UpdateStatus Compare(string? remoteDigest, IEnumerable<string> localDigests)
     {
-        if (string.IsNullOrWhiteSpace(remoteDigest)) return UpdateStatus.Unknown;
-        string remote = remoteDigest.Trim();
-        List<string> local = localDigests.Select(d => d.Contains('@') ? d[(d.IndexOf('@') + 1)..] : d).ToList();
-        if (local.Count == 0) return UpdateStatus.Unknown;
-        return local.Any(d => d.Equals(remote, StringComparison.OrdinalIgnoreCase)) ? UpdateStatus.UpToDate : UpdateStatus.Available;
+        string state = RustCore.ContainerUpdateCompare(remoteDigest, JsonSerializer.Serialize(localDigests.ToArray()));
+        return state switch
+        {
+            "up_to_date" => UpdateStatus.UpToDate,
+            "available" => UpdateStatus.Available,
+            _ => UpdateStatus.Unknown
+        };
     }
 
-    public IReadOnlyDictionary<string, string> ParseRemote(string output) =>
-        output.Split('\n').Select(l => l.TrimEnd('\r').Split('|')).Where(f => f[0] == "@@U" && f.Length >= 3)
-            .GroupBy(f => f[1]).ToDictionary(g => g.Key, g => g.First()[2]);
+    public IReadOnlyDictionary<string, string> ParseRemote(string output)
+    {
+        using JsonDocument doc = JsonDocument.Parse(RustCore.ContainerUpdateRemoteParse(output));
+        return doc.RootElement.EnumerateArray()
+            .GroupBy(i => i.GetProperty("image").GetString() ?? "")
+            .ToDictionary(g => g.Key, g => g.First().GetProperty("digest").GetString() ?? "");
+    }
 
     public void Store(string image, UpdateStatus status, DateTimeOffset now)
     {

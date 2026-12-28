@@ -72,7 +72,11 @@ public sealed partial class MailPage
     // A mail domain exists on the server once it has a mailbox, so adding one means creating its first mailbox.
     private async Task AddDomainAsync()
     {
-        if (Host is not { } host || _adapter is null || _backend is null) return;
+        if (Host is not { } host || _adapter is null || _backend is null)
+        {
+            SubText.Text = "No mail stack detected on this host — cannot add a domain.";
+            return;
+        }
         var box = new TextBox { Header = "Domain", PlaceholderText = "example.com" };
         var dlg = new ContentDialog
         {

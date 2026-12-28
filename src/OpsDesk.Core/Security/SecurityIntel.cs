@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using OpsDesk.Core.NativeInterop;
 
 namespace OpsDesk.Core.Security;
 
@@ -131,6 +132,29 @@ public static class SecurityIntel
 
     public static SshdPosture ParseSshd(string? output)
     {
+        if (RustCore.TryParseSshd(output, out string nativeJson))
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(nativeJson);
+                JsonElement root = document.RootElement;
+                var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (root.TryGetProperty("values", out JsonElement valuesJson) && valuesJson.ValueKind == JsonValueKind.Object)
+                    foreach (JsonProperty property in valuesJson.EnumerateObject())
+                        values[property.Name] = property.Value.GetString() ?? string.Empty;
+                var weak = new List<string>();
+                if (root.TryGetProperty("weak", out JsonElement weakJson) && weakJson.ValueKind == JsonValueKind.Array)
+                    foreach (JsonElement item in weakJson.EnumerateArray())
+                        weak.Add(item.GetString() ?? string.Empty);
+                var problems = new List<string>();
+                if (root.TryGetProperty("problems", out JsonElement problemsJson) && problemsJson.ValueKind == JsonValueKind.Array)
+                    foreach (JsonElement item in problemsJson.EnumerateArray())
+                        problems.Add(item.GetString() ?? string.Empty);
+                return new SshdPosture(values, weak, problems);
+            }
+            catch (JsonException) { }
+        }
+
         var v = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string raw in (output ?? "").Split('\n'))
         {

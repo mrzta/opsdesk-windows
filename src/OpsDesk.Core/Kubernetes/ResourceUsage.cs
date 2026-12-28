@@ -8,7 +8,9 @@ public sealed record K8sPodUsage(string Namespace, string Name, double? CpuCores
 {
     public double? Cpu => CpuCores;
     public double? Memory => MemoryBytes;
-    public bool Unknown => !CpuCores.HasValue || !MemoryBytes.HasValue;
+    public bool CpuUnknown => !CpuCores.HasValue;
+    public bool MemoryUnknown => !MemoryBytes.HasValue;
+    public bool Unknown => CpuUnknown || MemoryUnknown;
 }
 public sealed record K8sContainerResources(string Name, double? CpuRequest, double? CpuLimit, double? MemoryRequest, double? MemoryLimit);
 public sealed record K8sPodContainerSpec(string Namespace, string Pod, string Container, double? CpuRequest, double? CpuLimit, double? MemoryRequest, double? MemoryLimit);
@@ -55,7 +57,7 @@ public static class ResourceUsageParser
     public static IReadOnlyList<K8sPodResourceUsage> JoinSpecs(IReadOnlyList<K8sPodContainerSpec>? specs, IReadOnlyList<K8sPodUsage>? liveUsage) =>
         RustCore.K8sParseList<K8sPodResourceUsage>("join_resource_usage", "", new
         {
-            podsJson = JsonSerializer.Serialize(specs ?? []),
+            specsJson = JsonSerializer.Serialize(specs ?? []),
             liveUsageJson = JsonSerializer.Serialize(liveUsage ?? [])
         });
 }

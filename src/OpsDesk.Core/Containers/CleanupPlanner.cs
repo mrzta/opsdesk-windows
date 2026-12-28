@@ -1,5 +1,7 @@
 using System.Text;
 using OpsDesk.Core.Connectors;
+using OpsDesk.Core.NativeInterop;
+using System.Text.Json;
 
 namespace OpsDesk.Core.Containers;
 
@@ -38,33 +40,23 @@ public static class CleanupPlanner
     /// <summary>Explicit per-name removal; there is no prune form for volumes.</summary>
     public static string VolumeRemoveCommand(string engine, IEnumerable<string> names)
     {
-        List<string> list = names.Where(n => n.Length > 0 && !n.Any(char.IsControl) && !n.Contains(' ')).ToList();
-        return list.Count == 0 ? "" : $"{engine} volume rm -- {string.Join(' ', list.Select(RemoteActionCommands.ShellQuote))}";
+        return RustCore.ContainerVolumeRemove(engine, JsonSerializer.Serialize(names.ToArray())) ?? "";
     }
 
     /// <summary>One script for the selected items; prints @@FREED markers measured by before/after df so the wizard can show actual space freed.</summary>
     public static string Script(IEnumerable<CleanupItem> selected, ContainerRuntime runtime, ISet<string>? volumeNames = null)
     {
-        string e = runtime == ContainerRuntime.Podman ? "podman" : "docker";
-        var sb = new StringBuilder();
-        sb.Append("set +e\n");
-        sb.Append($"before=$({e} system df --format '{{{{.Size}}}}' 2>/dev/null | tr '\\n' ' ')\n");
-        foreach (CleanupItem it in selected)
+        string selectedJson = JsonSerializer.Serialize(selected.Select(i => new
         {
-            string cmd = it.Command;
-            if (it.Kind == CleanupKind.UnusedVolumes)
-            {
-                IEnumerable<string> names = volumeNames ?? it.Targets.Select(t => t.Split(' ')[0]).ToHashSet();
-                cmd = VolumeRemoveCommand(e, names);
-                if (cmd.Length == 0) continue;
-            }
-
-            sb.Append($"echo '== {it.Title}'\necho '$ {cmd.Replace("'", "'\\''")}'\n{cmd} 2>&1 </dev/null\n");
-        }
-
-        sb.Append($"after=$({e} system df --format '{{{{.Size}}}}' 2>/dev/null | tr '\\n' ' ')\n");
-        sb.Append("echo \"@@SIZES|$before|$after\"\n");
-        return sb.ToString();
+            kind = (int)i.Kind,
+            title = i.Title,
+            command = i.Command,
+            volumes = i.Kind == CleanupKind.UnusedVolumes ? i.Targets.Select(t => t.Split(' ')[0]).Distinct() : []
+        }).ToArray());
+        return RustCore.ContainerCleanupScript(selectedJson,
+            runtime == ContainerRuntime.Podman ? 1 : 0,
+            JsonSerializer.Serialize(volumeNames))
+            ?? throw new ArgumentException("Clean-up selection is invalid.", nameof(selected));
     }
 
     public static bool ConfirmationValid(IEnumerable<CleanupItem> selected, string typed) =>
@@ -72,11 +64,5 @@ public static class CleanupPlanner
 
     /// <summary>Parses @@SIZES and returns bytes freed (never negative).</summary>
     public static long FreedBytes(string output)
-    {
-        string? line = output.Split('\n').LastOrDefault(l => l.StartsWith("@@SIZES|", StringComparison.Ordinal));
-        string[] f = line?.TrimEnd('\r').Split('|') ?? [];
-        if (f.Length < 3) return 0;
-        long Sum(string s) => s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Sum(ContainerFormat.ParseBytes);
-        return Math.Max(0, Sum(f[1]) - Sum(f[2]));
-    }
+        => RustCore.ContainerCleanupFreed(output);
 }

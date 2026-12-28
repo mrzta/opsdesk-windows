@@ -1,4 +1,5 @@
 using System.Globalization;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Models;
 
 namespace OpsDesk.Core.Databases;
@@ -125,6 +126,8 @@ public static class PostgresProbe
     /// <summary>Parses probe tags without throwing on noise, truncation or malformed host output.</summary>
     public static DatabaseProbeResult Parse(string? output, DatabaseTarget target)
     {
+        target ??= new DatabaseTarget("unknown",DbKind.Postgres,"unknown",DatabaseSourceKind.Host,DatabaseRuntime.Native);
+        try{if(RustCore.TryParsePostgresProbe(output,target,out DatabaseProbeResult native))return native;}catch{}
         DateTimeOffset now = DateTimeOffset.UtcNow;
         try
         {

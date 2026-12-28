@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
 using OpsDesk.Core.Abstractions;
 using OpsDesk.Core.Dns;
@@ -11,8 +10,6 @@ public class DnsProviderClientTests
 {
     private const string Token = "token-abc-123";
     private const string Secret = "secret-xyz-789";
-    private const string AccessKeyId = "AKIDEXAMPLE";
-    private const string SessionToken = "session-token-example";
 
     private sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -40,9 +37,6 @@ public class DnsProviderClientTests
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
-    private static HttpResponseMessage Xml(string body, HttpStatusCode status = HttpStatusCode.OK) =>
-        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/xml") };
-
     private static HttpResponseMessage Linked(string body, string next) =>
         Json(body) is { } response && response.Headers.TryAddWithoutValidation("Link", $"<{next}>; rel=\"next\"")
             ? response
@@ -65,31 +59,6 @@ public class DnsProviderClientTests
 
     private static string Header(FakeHandler handler, int index, string name) =>
         Assert.Single(handler.Requests[index].Headers.GetValues(name));
-
-    private static string ExpectedSigV4Signature(HttpRequestMessage request, string secretKey, string region, string signedHeaders)
-    {
-        Uri uri = request.RequestUri!;
-        string amzDate = Assert.Single(request.Headers.GetValues("x-amz-date"));
-        string payloadHash = Assert.Single(request.Headers.GetValues("x-amz-content-sha256"));
-        string canonicalQuery = string.Join('&', uri.Query.TrimStart('?')
-            .Split('&', StringSplitOptions.RemoveEmptyEntries)
-            .OrderBy(pair => pair, StringComparer.Ordinal));
-        var canonicalHeaders = new StringBuilder();
-        foreach (string name in signedHeaders.Split(';', StringSplitOptions.RemoveEmptyEntries))
-        {
-            string value = name == "host" ? uri.Host : Assert.Single(request.Headers.GetValues(name));
-            canonicalHeaders.Append(name).Append(':').Append(value).Append('\n');
-        }
-        string canonicalRequest = $"GET\n{uri.AbsolutePath}\n{canonicalQuery}\n{canonicalHeaders}\n{signedHeaders}\n{payloadHash}";
-        string dateStamp = amzDate[..8];
-        string scope = $"{dateStamp}/{region}/route53/aws4_request";
-        string stringToSign = $"AWS4-HMAC-SHA256\n{amzDate}\n{scope}\n{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalRequest))).ToLowerInvariant()}";
-        byte[] dateKey = HMACSHA256.HashData(Encoding.UTF8.GetBytes("AWS4" + secretKey), Encoding.UTF8.GetBytes(dateStamp));
-        byte[] regionKey = HMACSHA256.HashData(dateKey, Encoding.UTF8.GetBytes(region));
-        byte[] serviceKey = HMACSHA256.HashData(regionKey, Encoding.UTF8.GetBytes("route53"));
-        byte[] signingKey = HMACSHA256.HashData(serviceKey, Encoding.UTF8.GetBytes("aws4_request"));
-        return Convert.ToHexString(HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(stringToSign))).ToLowerInvariant();
-    }
 
     [Fact]
     public async Task Cloudflare_ListsZonesAndRecordsWithPaging()
@@ -498,300 +467,6 @@ public class DnsProviderClientTests
     }
 
     [Fact]
-    public async Task Route53_ListsZonesWithNormalizedIdsAndSigV4()
-    {
-        var handler = new FakeHandler(request =>
-        {
-            Assert.Equal("/2013-04-01/hostedzone", request.RequestUri!.AbsolutePath);
-            return string.IsNullOrEmpty(Query(request, "marker"))
-                ? Xml("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <ListHostedZonesResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-                      <HostedZones>
-                        <HostedZone>
-                          <Id>/hostedzone/Z123</Id>
-                          <Name>example.com.</Name>
-                          <Config><PrivateZone>true</PrivateZone></Config>
-                          <ResourceRecordSetCount>4</ResourceRecordSetCount>
-                        </HostedZone>
-                      </HostedZones>
-                      <IsTruncated>true</IsTruncated>
-                      <NextMarker>next-page</NextMarker>
-                      <MaxItems>100</MaxItems>
-                    </ListHostedZonesResponse>
-                    """)
-                : Xml("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <ListHostedZonesResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-                      <HostedZones>
-                        <HostedZone>
-                          <Id>/hostedzone/Z456</Id>
-                          <Name>second.example.com.</Name>
-                          <Config><PrivateZone>false</PrivateZone></Config>
-                          <ResourceRecordSetCount>1</ResourceRecordSetCount>
-                        </HostedZone>
-                      </HostedZones>
-                      <IsTruncated>false</IsTruncated>
-                      <MaxItems>100</MaxItems>
-                    </ListHostedZonesResponse>
-                    """);
-        });
-
-        IDnsProviderClient client = DnsProviderClients.Create(DnsProviderKind.Route53, "AKIDEXAMPLE", Secret, handler: handler);
-        IReadOnlyList<DnsZoneInfo> zones = await client.ListZonesAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal(["example.com", "second.example.com"], zones.Select(z => z.Name));
-        Assert.Equal("Z123", zones[0].Id);
-        Assert.Equal("Z456", zones[1].Id);
-        Assert.True(zones[0].IsPrivate);
-        Assert.False(zones[1].IsPrivate);
-        Assert.Equal(4, zones[0].RecordCount);
-        Assert.Equal("next-page", Query(handler.Requests[1], "marker"));
-
-        AssertGetOnly(handler);
-        Assert.Equal(2, handler.Requests.Count);
-        string authorization = Header(handler, 0, "Authorization");
-        Assert.StartsWith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/", authorization, StringComparison.Ordinal);
-        Assert.Contains("/us-east-1/route53/aws4_request", authorization, StringComparison.Ordinal);
-        Assert.Contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date", authorization, StringComparison.Ordinal);
-        Assert.Contains("Signature=", authorization, StringComparison.Ordinal);
-        Assert.DoesNotContain(Secret, authorization, StringComparison.Ordinal);
-        Assert.True(handler.Requests[0].Headers.Contains("x-amz-date"));
-        Assert.False(handler.Requests[0].Headers.Contains("x-amz-security-token"));
-        Assert.DoesNotContain("x-amz-security-token", authorization, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Route53_SessionTokenIsSentAndIncludedInSigV4Signature()
-    {
-        var handler = new FakeHandler(_ => Xml("""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <ListHostedZonesResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-              <HostedZones />
-              <IsTruncated>false</IsTruncated>
-            </ListHostedZonesResponse>
-            """));
-
-        IDnsProviderClient client = DnsProviderClients.Create(
-            DnsProviderKind.Route53, AccessKeyId, Secret, "eu-west-1", handler, SessionToken);
-        await client.ListZonesAsync(TestContext.Current.CancellationToken);
-
-        HttpRequestMessage request = Assert.Single(handler.Requests);
-        Assert.Equal(SessionToken, Header(handler, 0, "x-amz-security-token"));
-        string authorization = Header(handler, 0, "Authorization");
-        const string signedHeaders = "host;x-amz-content-sha256;x-amz-date;x-amz-security-token";
-        Assert.Contains($"SignedHeaders={signedHeaders}", authorization, StringComparison.Ordinal);
-        Assert.Contains($"Signature={ExpectedSigV4Signature(request, Secret, "eu-west-1", signedHeaders)}", authorization, StringComparison.Ordinal);
-        Assert.DoesNotContain(SessionToken, authorization, StringComparison.Ordinal);
-        Assert.DoesNotContain(SessionToken, request.RequestUri!.ToString(), StringComparison.Ordinal);
-        AssertGetOnly(handler);
-    }
-
-    [Fact]
-    public async Task Route53_ParsesAliasAndMxAndUsesRecordPaging()
-    {
-        var handler = new FakeHandler(request =>
-        {
-            Assert.Equal("/2013-04-01/hostedzone/Z123/rrset", request.RequestUri!.AbsolutePath);
-            return string.IsNullOrEmpty(Query(request, "name"))
-                ? Xml("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <ListResourceRecordSetsResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-                      <ResourceRecordSets>
-                        <ResourceRecordSet>
-                          <Name>www.example.com.</Name><Type>A</Type><TTL>300</TTL>
-                          <ResourceRecords><ResourceRecord><Value>192.0.2.20</Value></ResourceRecord></ResourceRecords>
-                        </ResourceRecordSet>
-                        <ResourceRecordSet>
-                          <Name>example.com.</Name><Type>MX</Type><TTL>600</TTL>
-                          <ResourceRecords><ResourceRecord><Value>10 mail.example.com.</Value></ResourceRecord></ResourceRecords>
-                        </ResourceRecordSet>
-                        <ResourceRecordSet>
-                          <Name>alias.example.com.</Name><Type>A</Type>
-                          <AliasTarget>
-                            <HostedZoneId>Z999</HostedZoneId>
-                            <DNSName>dualstack.example.com.</DNSName>
-                            <EvaluateTargetHealth>false</EvaluateTargetHealth>
-                          </AliasTarget>
-                        </ResourceRecordSet>
-                      </ResourceRecordSets>
-                      <IsTruncated>true</IsTruncated>
-                      <NextRecordName>zzz.example.com.</NextRecordName>
-                      <NextRecordType>TXT</NextRecordType>
-                      <MaxItems>300</MaxItems>
-                    </ListResourceRecordSetsResponse>
-                    """)
-                : Xml("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <ListResourceRecordSetsResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-                      <ResourceRecordSets>
-                        <ResourceRecordSet>
-                          <Name>zzz.example.com.</Name><Type>TXT</Type><TTL>300</TTL>
-                          <ResourceRecords><ResourceRecord><Value>"v=spf1 -all"</Value></ResourceRecord></ResourceRecords>
-                        </ResourceRecordSet>
-                      </ResourceRecordSets>
-                      <IsTruncated>false</IsTruncated>
-                      <MaxItems>300</MaxItems>
-                    </ListResourceRecordSetsResponse>
-                    """);
-        });
-
-        IDnsProviderClient client = DnsProviderClients.Create(DnsProviderKind.Route53, "AKIDEXAMPLE", Secret, handler: handler);
-        IReadOnlyList<DnsRecordInfo> records = await client.ListRecordsAsync("/hostedzone/Z123", "example.com.", TestContext.Current.CancellationToken);
-
-        Assert.Equal(4, records.Count);
-        Assert.All(records, record => Assert.Equal("Z123", record.ZoneId));
-        Assert.Equal("www.example.com", Assert.Single(records, r => r.Type == "A" && r.Name == "www.example.com").Name);
-        DnsRecordInfo mx = Assert.Single(records, r => r.Type == "MX");
-        Assert.Equal(10, mx.Priority);
-        Assert.Equal("mail.example.com", mx.Content);
-        DnsRecordInfo alias = Assert.Single(records, r => r.Name == "alias.example.com");
-        Assert.Equal(0, alias.Ttl);
-        Assert.Equal("dualstack.example.com", alias.Content);
-        Assert.True(alias.IsAlias);
-        Assert.Equal("dualstack.example.com", alias.AliasTarget);
-        Assert.Equal("Z999", alias.AliasHostedZoneId);
-        Assert.False(alias.AliasEvaluateTargetHealth);
-        Assert.Equal("SIMPLE", alias.RoutingPolicy);
-        Assert.Equal("v=spf1 -all", Assert.Single(records, r => r.Name == "zzz.example.com").Content);
-
-        AssertGetOnly(handler);
-        Assert.Equal("zzz.example.com.", Query(handler.Requests[1], "name"));
-        Assert.Equal("TXT", Query(handler.Requests[1], "type"));
-        Assert.DoesNotContain(Secret, Header(handler, 0, "Authorization"));
-    }
-
-    [Fact]
-    public async Task Route53_PreservesRoutingPoliciesAndSetIdentifiers()
-    {
-        var handler = new FakeHandler(_ => Xml("""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <ListResourceRecordSetsResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-              <ResourceRecordSets>
-                <ResourceRecordSet>
-                  <Name>app.example.com.</Name><Type>A</Type><TTL>60</TTL>
-                  <SetIdentifier>blue</SetIdentifier><Weight>25</Weight><HealthCheckId>hc-weighted</HealthCheckId>
-                  <ResourceRecords><ResourceRecord><Value>192.0.2.21</Value></ResourceRecord></ResourceRecords>
-                </ResourceRecordSet>
-                <ResourceRecordSet>
-                  <Name>app.example.com.</Name><Type>A</Type><TTL>60</TTL><SetIdentifier>us-west</SetIdentifier>
-                  <GeoLocation><CountryCode>US</CountryCode><SubdivisionCode>CA</SubdivisionCode></GeoLocation>
-                  <ResourceRecords><ResourceRecord><Value>192.0.2.22</Value></ResourceRecord></ResourceRecords>
-                </ResourceRecordSet>
-                <ResourceRecordSet>
-                  <Name>app.example.com.</Name><Type>A</Type><TTL>60</TTL><SetIdentifier>primary</SetIdentifier>
-                  <Failover>PRIMARY</Failover><HealthCheckId>hc-primary</HealthCheckId>
-                  <ResourceRecords><ResourceRecord><Value>192.0.2.23</Value></ResourceRecord></ResourceRecords>
-                </ResourceRecordSet>
-                <ResourceRecordSet>
-                  <Name>app.example.com.</Name><Type>A</Type><TTL>60</TTL><SetIdentifier>europe</SetIdentifier>
-                  <Region>eu-west-1</Region>
-                  <ResourceRecords><ResourceRecord><Value>192.0.2.24</Value></ResourceRecord></ResourceRecords>
-                </ResourceRecordSet>
-                <ResourceRecordSet>
-                  <Name>app.example.com.</Name><Type>A</Type><TTL>60</TTL><SetIdentifier>multi</SetIdentifier>
-                  <MultiValueAnswer>true</MultiValueAnswer>
-                  <ResourceRecords><ResourceRecord><Value>192.0.2.25</Value></ResourceRecord></ResourceRecords>
-                </ResourceRecordSet>
-              </ResourceRecordSets>
-              <IsTruncated>false</IsTruncated>
-            </ListResourceRecordSetsResponse>
-            """));
-
-        IDnsProviderClient client = DnsProviderClients.Create(DnsProviderKind.Route53, AccessKeyId, Secret, handler: handler);
-        IReadOnlyList<DnsRecordInfo> records = await client.ListRecordsAsync("Z123", "example.com", TestContext.Current.CancellationToken);
-
-        Assert.Equal(5, records.Count);
-        DnsRecordInfo weighted = Assert.Single(records, r => r.SetIdentifier == "blue");
-        Assert.Equal("app.example.com|A|blue", weighted.Id);
-        Assert.Equal("WEIGHTED", weighted.RoutingPolicy);
-        Assert.Equal(25, weighted.Weight);
-        Assert.Equal("hc-weighted", weighted.HealthCheckId);
-
-        DnsRecordInfo geo = Assert.Single(records, r => r.SetIdentifier == "us-west");
-        Assert.Equal("GEO", geo.RoutingPolicy);
-        Assert.Equal("US", geo.GeoCountryCode);
-        Assert.Equal("CA", geo.GeoSubdivisionCode);
-
-        DnsRecordInfo failover = Assert.Single(records, r => r.SetIdentifier == "primary");
-        Assert.Equal("FAILOVER", failover.RoutingPolicy);
-        Assert.Equal("PRIMARY", failover.Failover);
-        Assert.Equal("hc-primary", failover.HealthCheckId);
-
-        DnsRecordInfo latency = Assert.Single(records, r => r.SetIdentifier == "europe");
-        Assert.Equal("LATENCY", latency.RoutingPolicy);
-        Assert.Equal("eu-west-1", latency.Region);
-
-        DnsRecordInfo multiValue = Assert.Single(records, r => r.SetIdentifier == "multi");
-        Assert.Equal("MULTIVALUE", multiValue.RoutingPolicy);
-        Assert.True(multiValue.MultiValueAnswer);
-        AssertGetOnly(handler);
-    }
-
-    [Fact]
-    public async Task Route53_RecordPaginationIncludesSetIdentifier()
-    {
-        var handler = new FakeHandler(request =>
-        {
-            Assert.Equal("/2013-04-01/hostedzone/Z123/rrset", request.RequestUri!.AbsolutePath);
-            return string.IsNullOrEmpty(Query(request, "identifier"))
-                ? Xml("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <ListResourceRecordSetsResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-                      <ResourceRecordSets>
-                        <ResourceRecordSet>
-                          <Name>www.example.com.</Name><Type>A</Type><TTL>60</TTL><SetIdentifier>blue</SetIdentifier><Weight>50</Weight>
-                          <ResourceRecords><ResourceRecord><Value>192.0.2.30</Value></ResourceRecord></ResourceRecords>
-                        </ResourceRecordSet>
-                      </ResourceRecordSets>
-                      <IsTruncated>true</IsTruncated>
-                      <NextRecordName>www.example.com.</NextRecordName><NextRecordType>A</NextRecordType>
-                      <NextRecordIdentifier>green</NextRecordIdentifier>
-                    </ListResourceRecordSetsResponse>
-                    """)
-                : Xml("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <ListResourceRecordSetsResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-                      <ResourceRecordSets>
-                        <ResourceRecordSet>
-                          <Name>www.example.com.</Name><Type>A</Type><TTL>60</TTL><SetIdentifier>green</SetIdentifier><Weight>50</Weight>
-                          <ResourceRecords><ResourceRecord><Value>192.0.2.31</Value></ResourceRecord></ResourceRecords>
-                        </ResourceRecordSet>
-                      </ResourceRecordSets>
-                      <IsTruncated>false</IsTruncated>
-                    </ListResourceRecordSetsResponse>
-                    """);
-        });
-
-        IDnsProviderClient client = DnsProviderClients.Create(DnsProviderKind.Route53, AccessKeyId, Secret, handler: handler);
-        IReadOnlyList<DnsRecordInfo> records = await client.ListRecordsAsync("Z123", "example.com", TestContext.Current.CancellationToken);
-
-        Assert.Equal(["blue", "green"], records.Select(r => r.SetIdentifier));
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.Equal("www.example.com.", Query(handler.Requests[1], "name"));
-        Assert.Equal("A", Query(handler.Requests[1], "type"));
-        Assert.Equal("green", Query(handler.Requests[1], "identifier"));
-        AssertGetOnly(handler);
-    }
-
-    [Fact]
-    public async Task Route53_UsesProvidedRegionInSignatureScope()
-    {
-        var handler = new FakeHandler(_ => Xml("""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <ListHostedZonesResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-              <HostedZones />
-              <IsTruncated>false</IsTruncated>
-            </ListHostedZonesResponse>
-            """));
-
-        IDnsProviderClient client = DnsProviderClients.Create(DnsProviderKind.Route53, "AKIDEXAMPLE", Secret, "eu-west-1", handler);
-        await client.ListZonesAsync(TestContext.Current.CancellationToken);
-
-        Assert.Contains("/eu-west-1/route53/aws4_request", Header(handler, 0, "Authorization"), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Cloudflare_StopsAtTwentyPages()
     {
         var handler = new FakeHandler(request => Json("""
@@ -844,9 +519,6 @@ public class DnsProviderClientTests
     [InlineData(DnsProviderKind.Bunny, HttpStatusCode.Unauthorized)]
     [InlineData(DnsProviderKind.Bunny, HttpStatusCode.Forbidden)]
     [InlineData(DnsProviderKind.Bunny, HttpStatusCode.TooManyRequests)]
-    [InlineData(DnsProviderKind.Route53, HttpStatusCode.Unauthorized)]
-    [InlineData(DnsProviderKind.Route53, HttpStatusCode.Forbidden)]
-    [InlineData(DnsProviderKind.Route53, HttpStatusCode.TooManyRequests)]
     public async Task AuthAndRateLimitFailuresAreTypedAndRedacted(DnsProviderKind kind, HttpStatusCode status)
     {
         var handler = new FakeHandler(_ =>
@@ -887,7 +559,6 @@ public class DnsProviderClientTests
     public void Create_RequiresPorkbunSecret()
     {
         Assert.Throws<ArgumentException>(() => DnsProviderClients.Create(DnsProviderKind.Porkbun, Token));
-        Assert.Throws<ArgumentException>(() => DnsProviderClients.Create(DnsProviderKind.Route53, "AKIDEXAMPLE"));
     }
 
     [Fact]
@@ -904,7 +575,6 @@ public class DnsProviderClientTests
     [Theory]
     [InlineData("token")]
     [InlineData("secret")]
-    [InlineData("sessionToken")]
     public void DnsProviderStore_DetectsAndPreservesUnreadableProtectedValues(string field)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"opsdesk-dns-test-{Guid.NewGuid():N}");
@@ -913,33 +583,30 @@ public class DnsProviderClientTests
         {
             var store = new DnsProviderStore(new DnsTestSecretProtector(), path);
             var settings = new DnsProviderSettings();
-            store.Upsert(settings, DnsProviderKind.Route53, AccessKeyId, Secret, "us-east-1", SessionToken);
+            store.Upsert(settings, DnsProviderKind.Porkbun, Token, Secret);
             DnsProviderCredential credential = Assert.Single(settings.Providers);
             string unreadable = "unreadable:" + field;
             switch (field)
             {
                 case "token": credential.ProtectedToken = unreadable; break;
                 case "secret": credential.ProtectedSecret = unreadable; break;
-                case "sessionToken": credential.ProtectedSessionToken = unreadable; break;
                 default: throw new ArgumentOutOfRangeException(nameof(field));
             }
 
             Assert.True(store.HasUnreadableSecrets(settings));
             Assert.True(credential.HasUnreadableSecrets);
 
-            store.Upsert(settings, DnsProviderKind.Route53, null, null, "eu-west-1");
+            store.Upsert(settings, DnsProviderKind.Porkbun, null, null);
             credential = Assert.Single(settings.Providers);
             Assert.Equal(unreadable, ProtectedValue(credential, field));
             Assert.True(credential.HasUnreadableSecrets);
             Assert.Null(store.Token(credential));
             Assert.Null(store.Secret(credential));
-            Assert.Null(store.SessionToken(credential));
 
             store.Save(settings);
             DnsProviderSettings reloaded = store.Load();
             credential = Assert.Single(reloaded.Providers);
             Assert.Equal(unreadable, ProtectedValue(credential, field));
-            Assert.Equal("eu-west-1", credential.Region);
             Assert.True(store.HasUnreadableSecrets(reloaded));
             Assert.True(credential.HasUnreadableSecrets);
 
@@ -947,7 +614,6 @@ public class DnsProviderClientTests
             {
                 "token" => value.ProtectedToken,
                 "secret" => value.ProtectedSecret,
-                "sessionToken" => value.ProtectedSessionToken,
                 _ => throw new ArgumentOutOfRangeException(nameof(name))
             };
         }
@@ -963,19 +629,41 @@ public class DnsProviderClientTests
     {
         var store = new DnsProviderStore(new DnsTestSecretProtector());
         var settings = new DnsProviderSettings();
-        store.Upsert(settings, DnsProviderKind.Route53, AccessKeyId, Secret, sessionToken: SessionToken);
+        store.Upsert(settings, DnsProviderKind.Porkbun, Token, Secret);
         DnsProviderCredential credential = Assert.Single(settings.Providers);
         credential.ProtectedToken = "unreadable:token";
         credential.ProtectedSecret = "unreadable:secret";
-        credential.ProtectedSessionToken = "unreadable:sessionToken";
 
-        store.Upsert(settings, DnsProviderKind.Route53, "new-access-key", "new-secret", sessionToken: "new-session");
+        store.Upsert(settings, DnsProviderKind.Porkbun, "new-key", "new-secret");
 
         credential = Assert.Single(settings.Providers);
         Assert.False(store.HasUnreadableSecrets(settings));
         Assert.False(credential.HasUnreadableSecrets);
-        Assert.Equal("new-access-key", store.Token(credential));
+        Assert.Equal("new-key", store.Token(credential));
         Assert.Equal("new-secret", store.Secret(credential));
-        Assert.Equal("new-session", store.SessionToken(credential));
+    }
+
+    [Fact]
+    public void DnsProviderStore_KeepsSavedProviderNumbersAndDropsRetiredOnes()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"opsdesk-dns-test-{Guid.NewGuid():N}");
+        string path = Path.Combine(directory, "dns-providers.json");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(path, """
+                {"providers":[{"kind":0,"protectedToken":"protected:a"},{"kind":1,"protectedToken":"protected:b","protectedSessionToken":"protected:c","region":"x"},
+                 {"kind":2,"protectedToken":"protected:d"},{"kind":3},{"kind":4},{"kind":5},{"kind":6}]}
+                """);
+            DnsProviderSettings settings = new DnsProviderStore(new DnsTestSecretProtector(), path).Load();
+            Assert.Equal(
+                [DnsProviderKind.Cloudflare, DnsProviderKind.Hetzner, DnsProviderKind.Porkbun, DnsProviderKind.Desec, DnsProviderKind.DigitalOcean, DnsProviderKind.Bunny],
+                settings.Providers.Select(p => p.Kind));
+            Assert.All(settings.Providers, p => Assert.Equal(p.Kind, DnsProviderCatalog.For(p.Kind).Kind));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 }

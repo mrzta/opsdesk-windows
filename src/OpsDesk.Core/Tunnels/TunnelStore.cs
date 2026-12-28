@@ -8,6 +8,8 @@ namespace OpsDesk.Core.Tunnels;
     WriteIndented = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UseStringEnumConverter = true)]
+[JsonSerializable(typeof(TunnelConfig))]
+[JsonSerializable(typeof(TunnelConfig[]))]
 [JsonSerializable(typeof(List<TunnelConfig>))]
 internal sealed partial class TunnelJsonContext : JsonSerializerContext;
 

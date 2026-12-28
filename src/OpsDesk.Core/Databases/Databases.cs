@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Connectors;
 using OpsDesk.Core.Models;
 
@@ -90,11 +92,6 @@ public static class DbProbe
         return path;
     }
 
-    private static string ParentDir(string absolute)
-    {
-        int i = absolute.LastIndexOf('/');
-        return i <= 0 ? "/" : absolute[..i];
-    }
 
     /// <summary>Reports installed clients and matching container names as <c>@@DBKIND</c> lines.</summary>
     public static string DetectCommand(PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None) =>
@@ -183,30 +180,19 @@ public static class DbProbe
     public static string DumpCommand(DbKind kind, string db, string outPath, PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None)
     {
         string dest = ValidateOutPath(outPath);
-        string body = "umask 077; " + kind switch
+        string source = kind switch
         {
-            DbKind.Postgres => PgUserSetup + $"mkdir -p -- {Q(ParentDir(dest))} && {{ $PGU pg_dump -Fc {Q(ValidateDbName(db))} > {Q(dest)} && echo 'dump done'; }} || {{ rm -f {Q(dest)}; echo 'dump failed' >&2; false; }}",
-            DbKind.MariaDb => MariaDump(ValidateDbName(db), dest),
-            DbKind.Sqlite => $"mkdir -p -- {Q(ParentDir(dest))} && sqlite3 -readonly {Q(ValidateOutPath(db, "Database file"))} {Q(".backup " + Q(dest))} 2>&1 && echo 'backup done'",
-            DbKind.Redis => $"mkdir -p -- {Q(ParentDir(dest))} && redis-cli --rdb {Q(dest)} 2>&1",
-            DbKind.Mongo => $"mkdir -p -- {Q(ParentDir(dest))} && mongodump --db {Q(ValidateDbName(db))} --gzip --archive={Q(dest)} 2>&1",
+            DbKind.Sqlite => ValidateOutPath(db, "Database file"),
+            DbKind.Postgres or DbKind.MariaDb or DbKind.Mongo => ValidateDbName(db),
+            DbKind.Redis => "",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
-        return Elevate(body, elevation);
+        return RustCore.BuildLegacyDatabaseDump(kind.ToString().ToLowerInvariant(), source, dest, (int)elevation)
+            ?? throw new ArgumentException("The dump request was refused as unsafe.", nameof(db));
     }
 
     // Peer authentication: when running as root, talk to Postgres as the postgres OS user.
     private const string PgUserSetup = "PGU=''; if [ \"$(id -u)\" -eq 0 ] && command -v runuser >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then PGU='runuser -u postgres --'; fi; ";
-
-    private static string MariaDump(string name, string dest)
-    {
-        string gz = dest.EndsWith(".gz", StringComparison.Ordinal) ? dest : dest + ".gz";
-        // Dump to a file first (no pipe, so the dump's own exit status is checked), then compress and move into place.
-        return $"umask 077; D=mariadb-dump; command -v mariadb-dump >/dev/null 2>&1 || D=mysqldump; G={Q(gz)}; T=\"$G.part\"; " +
-               $"if [ -e \"$G\" ]; then echo \"Refusing to overwrite $G\" >&2; false; " +
-               $"else mkdir -p -- {Q(ParentDir(gz))} && $D --single-transaction {Q(name)} > \"$T.sql\" && gzip -c \"$T.sql\" > \"$T\" && mv -f \"$T\" \"$G\" && rm -f \"$T.sql\" && echo 'dump done' " +
-               "|| { rm -f \"$T\" \"$T.sql\"; echo 'dump failed' >&2; false; }; fi";
-    }
 }
 
 /// <summary>Tolerant parser for <c>@@DB</c> / <c>@@DBKIND</c> lines and Redis INFO blocks. Never throws on host output.</summary>
@@ -226,6 +212,18 @@ public static class DbParser
     /// <summary>Parses <c>@@DB|kind|name|k=v;k=v</c> lines; skips noise, unknown kinds and malformed rows.</summary>
     public static DbSnapshot ParseSnapshot(string? output)
     {
+        try
+        {
+            if(RustCore.TryParseDatabaseSnapshot(output,out string json))
+            {
+                using JsonDocument document=JsonDocument.Parse(json);var native=new List<DbHealth>();
+                if(document.RootElement.TryGetProperty("databases",out JsonElement databases)&&databases.ValueKind==JsonValueKind.Array){foreach(JsonElement item in databases.EnumerateArray()){if(!item.TryGetProperty("kind",out JsonElement kindElement)||!TryKind(kindElement.GetString()??"",out DbKind kind))continue;string name=item.TryGetProperty("name",out JsonElement nameElement)?nameElement.GetString()??"":"";if(name.Length==0)continue;bool reachable=item.TryGetProperty("reachable",out JsonElement reachableElement)&&reachableElement.ValueKind==JsonValueKind.True;string version=item.TryGetProperty("version",out JsonElement versionElement)?versionElement.GetString()??"":"";int? active=item.TryGetProperty("active",out JsonElement activeElement)&&activeElement.ValueKind==JsonValueKind.Number&&activeElement.TryGetInt32(out int parsedActive)?parsedActive:null;int? maximum=item.TryGetProperty("max_connections",out JsonElement maximumElement)&&maximumElement.ValueKind==JsonValueKind.Number&&maximumElement.TryGetInt32(out int parsedMaximum)?parsedMaximum:null;long? size=item.TryGetProperty("size",out JsonElement sizeElement)&&sizeElement.ValueKind==JsonValueKind.Number&&sizeElement.TryGetInt64(out long parsedSize)?parsedSize:null;string? replication=item.TryGetProperty("replication",out JsonElement replicationElement)&&replicationElement.ValueKind==JsonValueKind.String?replicationElement.GetString():null;string? extra=item.TryGetProperty("extra",out JsonElement extraElement)&&extraElement.ValueKind==JsonValueKind.String?extraElement.GetString():null;native.Add(new DbHealth(name,kind,reachable,version,active,maximum,size,replication,extra));}}
+                return new DbSnapshot(native);
+            }
+        }
+        catch
+        {
+        }
         var list = new List<DbHealth>();
         if (string.IsNullOrEmpty(output)) return new DbSnapshot(list);
         foreach (string raw in output.Split('\n'))
@@ -245,6 +243,7 @@ public static class DbParser
     /// <summary>Splits a <c>k=v;k=v</c> payload on first '=' per segment; last duplicate wins.</summary>
     public static IReadOnlyDictionary<string, string> ParsePairs(string? payload)
     {
+        try{if(RustCore.TryParseDatabasePairs(payload,out IReadOnlyDictionary<string,string> native))return native;}catch{}
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
         if (string.IsNullOrEmpty(payload)) return d;
         foreach (string seg in payload.Split(';'))
@@ -262,6 +261,7 @@ public static class DbParser
     /// <summary>Parses a Redis INFO block (ignores '#' section headers); last duplicate wins.</summary>
     public static IReadOnlyDictionary<string, string> ParseRedisInfo(string? info)
     {
+        try{if(RustCore.TryParseDatabaseRedisInfo(info,out IReadOnlyDictionary<string,string> native))return native;}catch{}
         var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (string.IsNullOrEmpty(info)) return d;
         foreach (string raw in info.Split('\n'))
@@ -279,6 +279,11 @@ public static class DbParser
     /// <summary>Parses <c>@@DBKIND|engine|source|detail</c> detection hints.</summary>
     public static IReadOnlyList<DbKindHint> ParseDetected(string? output)
     {
+        try
+        {
+            if(RustCore.TryParseDatabaseDetected(output,out string json)){using JsonDocument document=JsonDocument.Parse(json);var native=new List<DbKindHint>();foreach(JsonElement item in document.RootElement.EnumerateArray()){string engine=item.TryGetProperty("engine",out JsonElement engineElement)?engineElement.GetString()??"":"";string source=item.TryGetProperty("source",out JsonElement sourceElement)?sourceElement.GetString()??"":"";string detail=item.TryGetProperty("detail",out JsonElement detailElement)?detailElement.GetString()??"":"";if(engine.Length>0&&source.Length>0)native.Add(new DbKindHint(engine,source,detail));}return native;}
+        }
+        catch{}
         var list = new List<DbKindHint>();
         if (string.IsNullOrEmpty(output)) return list;
         foreach (string raw in output.Split('\n'))

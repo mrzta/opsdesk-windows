@@ -21,7 +21,7 @@ public sealed class RetentionSettings
     public TimeSpan Monitors => TimeSpan.FromDays(Clamp(MonitorDays));
     public TimeSpan Activity => TimeSpan.FromDays(Clamp(ActivityDays));
 
-    public static int Clamp(int days) => Math.Clamp(days, MinDays, MaxDays);
+    public static int Clamp(int days) => OpsDesk.Core.NativeInterop.RustCore.RetentionClamp(days);
 
     public static string Describe(int days) => days switch
     {

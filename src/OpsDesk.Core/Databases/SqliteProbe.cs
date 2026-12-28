@@ -1,4 +1,5 @@
 using System.Globalization;
+using OpsDesk.Core.NativeInterop;
 using OpsDesk.Core.Models;
 
 namespace OpsDesk.Core.Databases;
@@ -68,6 +69,7 @@ public static class SqliteProbe
     public static DatabaseProbeResult Parse(string? output, DatabaseTarget target)
     {
         target = target ?? UnknownTarget();
+        try{if(RustCore.TryParseSqliteProbe(output,target,out DatabaseProbeResult native))return native;}catch{}
         string text = Bound(output);
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var errors = new List<string>();

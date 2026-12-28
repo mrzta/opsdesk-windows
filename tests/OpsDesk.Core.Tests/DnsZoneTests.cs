@@ -37,14 +37,7 @@ public class DnsZoneTests
     {
         DnsProviderProfile cloudflare = DnsProviderCatalog.For(DnsProviderKind.Cloudflare);
         Assert.False(cloudflare.NeedsSecret);
-        Assert.False(cloudflare.NeedsSessionToken);
-        Assert.False(cloudflare.NeedsRegion);
         Assert.Contains("DNS", cloudflare.ScopeHint);
-
-        DnsProviderProfile route53 = DnsProviderCatalog.For(DnsProviderKind.Route53);
-        Assert.True(route53.NeedsSecret);
-        Assert.True(route53.NeedsSessionToken);
-        Assert.True(route53.NeedsRegion);
 
         Assert.True(DnsProviderCatalog.For(DnsProviderKind.Porkbun).NeedsSecret);
         Assert.False(DnsProviderCatalog.For(DnsProviderKind.Hetzner).NeedsSecret);
