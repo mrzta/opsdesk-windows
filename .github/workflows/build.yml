@@ -1,0 +1,65 @@
+name: Build
+
+# Builds, tests and packages the x64 app. It never publishes a release; .gitea/workflows/release.yml does that.
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The runner has rustup; rust-toolchain.toml picks the version.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - name: Rust tests
+        run: cargo test --locked --manifest-path rust/opsdesk-core/Cargo.toml
+
+      - name: Restore
+        run: dotnet restore OpsDesk.slnx --locked-mode
+
+      - name: Build
+        run: dotnet build OpsDesk.slnx -c Release --no-restore
+
+      - name: Core tests
+        run: dotnet test --project tests/OpsDesk.Core.Tests/OpsDesk.Core.Tests.csproj -c Release --no-build
+
+      - name: Publish OpsDesk.exe
+        run: |
+          $manifest = [xml](Get-Content src/OpsDesk.App/Package.appxmanifest -Raw)
+          $version = ([version]$manifest.Package.Identity.Version).ToString(3)
+          dotnet publish src/OpsDesk.App/OpsDesk.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:Version=$version -o artifacts/win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path artifacts/win-x64/OpsDesk.exe)) { throw 'OpsDesk.exe was not published.' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OpsDesk-win-x64
+          path: artifacts/win-x64
+          if-no-files-found: error
+          retention-days: 14
