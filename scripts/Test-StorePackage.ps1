@@ -65,6 +65,8 @@ try {
         $nativePe = [BitConverter]::ToInt32($nativeBytes, 0x3C)
         $nativeMachine = [BitConverter]::ToUInt16($nativeBytes, $nativePe + 4)
         if ($nativeMachine -ne $machines[$Architecture]) { throw ('{2} opsdesk_core.dll PE machine is 0x{0:X4}, expected 0x{1:X4}.' -f $nativeMachine, $machines[$Architecture], $Architecture) }
+        # A clean Windows has no C++ runtime, so the DLL must carry its own (.cargo/config.toml).
+        if ([Text.Encoding]::ASCII.GetString($nativeBytes) -match '(?i)(vcruntime|msvcp)\d+\w*\.dll') { throw "opsdesk_core.dll in the $Architecture package needs $($Matches[0]), which Windows does not include." }
         $rows += [pscustomobject]@{
             Package = $inner.Name; Name = $id.GetAttribute('Name'); Version = $ver; MinVersion = $dep.GetAttribute('MinVersion')
             DeviceFamily = $dep.GetAttribute('Name'); Architecture = $Architecture; PEMachine = ('0x{0:X4}' -f $machine)
