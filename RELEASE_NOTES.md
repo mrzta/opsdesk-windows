@@ -1,3 +1,9 @@
+### What's new (v2.2.5)
+
+- **New core:** most of the logic behind the pages (containers, Kubernetes, databases, DNS, monitoring, security and the terminal) now runs in a built-in Rust library. Pages and settings stay the same, and nothing extra has to be installed.
+- **Route 53 removed:** Amazon Route 53 zones can no longer be connected. The other DNS providers are unchanged.
+- **Safer commands:** names with hidden characters are refused before a command is built.
+
 ### What's new (v2.2.4)
 
 - **Fleet layout fixes:** KPI strip switches to a 2×2 grid on narrower windows instead of crushing cards; OS/group metadata and CPU/memory/disk header rows no longer overlap; host footer uptime/load and action buttons share one aligned row.

@@ -57,6 +57,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path artifacts/win-x64/OpsDesk.exe)) { throw 'OpsDesk.exe was not published.' }
 
+      # The exe must work alone: copied to an empty folder, it has to open its window and keep running.
+      - name: Start OpsDesk.exe
+        run: |
+          $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'smoke')
+          Copy-Item artifacts/win-x64/OpsDesk.exe $dir
+          $app = Start-Process (Join-Path $dir 'OpsDesk.exe') -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          do { Start-Sleep 2; $app.Refresh() } until ($app.HasExited -or $app.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
+          if (-not $app.HasExited) { Start-Sleep 15; $app.Refresh() }
+          $log = Get-ChildItem "$env:LOCALAPPDATA/OpsDesk/logs/*.log" -ErrorAction SilentlyContinue | Get-Content
+          $log | Select-Object -Last 40
+          if ($app.HasExited) { throw "OpsDesk.exe exited with code $($app.ExitCode)." }
+          if ($app.MainWindowHandle -eq 0 -or -not $app.Responding) { throw 'OpsDesk.exe did not open a responding window.' }
+          Write-Host "Window '$($app.MainWindowTitle)' is open and responding."
+          Stop-Process -Id $app.Id
+          if ($log -match '\bERROR\b|DllNotFoundException|EntryPointNotFoundException') { throw 'OpsDesk.exe logged errors at startup.' }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: OpsDesk-win-x64

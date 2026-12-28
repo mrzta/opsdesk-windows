@@ -732,7 +732,7 @@ public static class AcmeInventoryParser
         catch(JsonException){return false;}
     }
 
-    private static bool TryParseNativeInventory(string json, bool pollSucceeded, out AcmeInventory? inventory)
+    private static bool TryParseNativeInventory(string json, bool pollSucceeded, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AcmeInventory? inventory)
     {
         inventory=null;
         try
@@ -1171,7 +1171,7 @@ public static class AcmeDryRunParser
             "No renewal dry-run parser exists for this ACME client. Exit code: " + exitCode + ".")
     };
 
-    private static bool TryParseNativeDryRun(string? json,out AcmeDryRunResult? result)
+    private static bool TryParseNativeDryRun(string? json,[System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AcmeDryRunResult? result)
     {
         result=null;
         if(string.IsNullOrWhiteSpace(json))return false;

@@ -1,5 +1,8 @@
 use std::os::raw::{c_char, c_int};
 use std::ptr;
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use crate::{input_text, return_text};
 
@@ -827,29 +830,28 @@ impl TerminalBuffer {
             if r > 0 {
                 out.push(',');
             }
+            // The cursor inverts its cell, also past the last character: that is where it sits at a prompt.
+            let at = |c: usize| {
+                let mut cell = self.screen[r][c];
+                let cursor = if self.wrap { self.cols - 1 } else { self.col };
+                if show_cursor && self.cursor_visible && r == self.row && c == cursor {
+                    cell.inverse = !cell.inverse;
+                }
+                cell
+            };
             let last = (0..self.cols).rev().find(|&c| {
-                let cell = self.screen[r][c];
+                let cell = at(c);
                 cell.ch != ' ' || cell.bg != DEFAULT_COLOR || cell.inverse
             });
-            if last.is_none() {
+            let Some(last) = last else {
                 out.push_str("[]");
                 continue;
-            }
-            let last = last.unwrap();
+            };
             let mut spans = Vec::new();
             let mut text = String::new();
-            let mut fg = self.screen[r][0].fg;
-            let mut bg = self.screen[r][0].bg;
-            let mut bold = self.screen[r][0].bold;
-            let mut inverse = self.screen[r][0].inverse;
+            let Cell { mut fg, mut bg, mut bold, mut inverse, .. } = at(0);
             for c in 0..=last {
-                let mut cell = self.screen[r][c];
-                if show_cursor && self.cursor_visible && r == self.row {
-                    let cur = if self.wrap { self.cols - 1 } else { self.col };
-                    if c == cur {
-                        cell.inverse = !cell.inverse;
-                    }
-                }
+                let cell = at(c);
                 if c == 0 {
                     fg = cell.fg;
                     bg = cell.bg;
@@ -1268,130 +1270,48 @@ pub extern "C" fn opsdesk_terminal_encode_paste(
     return_text(&normalized)
 }
 
+/// Whole escape sequences go first (so "\e[201~" leaves nothing behind), then any stray control except tab and line breaks.
 fn strip_controls(input: &str) -> String {
-    let chars: Vec<char> = input.chars().collect();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let ch = chars[i];
-        if ch == '\x1b' {
-            i += 1;
-            if i >= chars.len() {
-                break;
-            }
-            match chars[i] {
-                '[' => {
-                    i += 1;
-                    while i < chars.len() {
-                        let c = chars[i];
-                        i += 1;
-                        if ('@'..='~').contains(&c) {
-                            break;
-                        }
-                    }
-                }
-                ']' => {
-                    i += 1;
-                    while i < chars.len() {
-                        if chars[i] == '\x07' {
-                            i += 1;
-                            break;
-                        }
-                        if chars[i] == '\x1b' && i + 1 < chars.len() && chars[i + 1] == '\\' {
-                            i += 2;
-                            break;
-                        }
-                        i += 1;
-                    }
-                }
-                'P' | '^' | '_' | 'X' => {
-                    i += 1;
-                    while i < chars.len() {
-                        if chars[i] == '\x07' {
-                            i += 1;
-                            break;
-                        }
-                        if chars[i] == '\x1b' && i + 1 < chars.len() && chars[i + 1] == '\\' {
-                            i += 2;
-                            break;
-                        }
-                        i += 1;
-                    }
-                }
-                _ => i += 1,
-            }
-            continue;
-        }
-        if matches!(ch, '\t' | '\r' | '\n') {
-            out.push(ch);
-        } else if ch >= '\x20' && !(ch >= '\u{0080}' && ch <= '\u{009f}') {
-            out.push(ch);
-        }
-        i += 1;
-    }
-    out
+    static ESCAPES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b]*(?:\x1b\\)?|\x1b[ -/]*[0-~]?")
+            .expect("constant pattern")
+    });
+    ESCAPES
+        .replace_all(input, "")
+        .chars()
+        .filter(|c| matches!(c, '\t' | '\r' | '\n') || !c.is_control())
+        .collect()
 }
 
+/// Distinct http(s) links on screen text: full URLs first, then bare `www.` names.
 #[unsafe(no_mangle)]
 pub extern "C" fn opsdesk_terminal_extract_urls(input: *const c_char, max: c_int) -> *mut c_char {
+    static PATTERNS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
+        [r#"(?i)\bhttps?://[^\s<>"'`\]]+"#, r#"(?i)\bwww\.[^\s<>"'`\]]+"#]
+            .map(|pattern| Regex::new(pattern).expect("constant pattern"))
+    });
     let Some(text) = input_text(input) else {
         return ptr::null_mut();
     };
     let max = max.max(0) as usize;
-    if max == 0 {
-        return return_text("[]");
-    }
-    let lower = text.to_lowercase();
-    let mut starts = Vec::new();
-    let mut pos = 0usize;
-    while pos < lower.len() {
-        let http = lower[pos..].find("http").map(|i| pos + i);
-        let www = lower[pos..].find("www.").map(|i| pos + i);
-        let next = match (http, www) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        };
-        let Some(next) = next else {
-            break;
-        };
-        if next > 0 && text.as_bytes()[next - 1].is_ascii_alphanumeric() {
-            pos = next + 1;
-            continue;
-        }
-        starts.push(next);
-        pos = next + 1;
-    }
     let mut seen = std::collections::HashSet::<String>::new();
     let mut urls = Vec::<String>::new();
-    for offset in starts {
-        let tail = &text[offset..];
-        let end = tail
-            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | ']'))
-            .unwrap_or(tail.len());
-        let mut candidate = tail[..end]
-            .trim_end_matches(|c| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')'))
-            .to_string();
-        if candidate.len() < 9 || candidate.len() > 2048 {
-            continue;
-        }
-        if candidate.to_lowercase().starts_with("www.") {
-            candidate = "https://".to_string() + &candidate;
-        }
-        let lower_candidate = candidate.to_lowercase();
-        if !lower_candidate.starts_with("http://") && !lower_candidate.starts_with("https://") {
-            continue;
-        }
-        let rest = candidate.split_once("://").map(|(_, r)| r).unwrap_or("");
-        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-        if host.is_empty() {
-            continue;
-        }
-        if seen.insert(lower_candidate) {
-            urls.push(candidate);
+    for (pattern, prefix) in PATTERNS.iter().zip(["", "https://"]) {
+        for found in pattern.find_iter(&text) {
             if urls.len() >= max {
                 break;
+            }
+            let link = found
+                .as_str()
+                .trim_end_matches(['.', ',', ';', ':', '!', '?', ')']);
+            let url = format!("{prefix}{link}");
+            let length = url.chars().count();
+            let host = url
+                .split_once("://")
+                .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+                .unwrap_or("");
+            if (9..=2048).contains(&length) && !host.is_empty() && !host.starts_with(':') && seen.insert(url.to_lowercase()) {
+                urls.push(url);
             }
         }
     }
@@ -1418,6 +1338,23 @@ mod tests {
             .into_owned();
         opsdesk_free_string(ptr);
         value
+    }
+
+    #[test]
+    fn links_survive_characters_that_change_length_in_lowercase() {
+        for prefix in ["ẞẞ", "K", "İ"] {
+            let input = CString::new(format!("{prefix} https://example.com/a")).unwrap();
+            assert_eq!(
+                text(opsdesk_terminal_extract_urls(input.as_ptr(), 20)),
+                "[\"https://example.com/a\"]"
+            );
+        }
+    }
+
+    #[test]
+    fn paste_drops_hidden_backspaces_and_escape_sequences() {
+        let input = CString::new("ls\x7f\x7frm\x1b[201~ x\ny").unwrap();
+        assert_eq!(text(opsdesk_terminal_encode_paste(input.as_ptr(), 0)), "lsrm x\ry");
     }
 
     #[test]

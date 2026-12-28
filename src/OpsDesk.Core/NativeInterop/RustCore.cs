@@ -10,11 +10,17 @@ internal static class RustCore
 {
     private const string LibraryName = "opsdesk_core";
 
+    /// <summary>
+    /// Copies text for Rust, which reads up to the first NUL. An embedded NUL would silently cut the text short, so it becomes
+    /// another control character: validation then rejects the value instead of accepting only its beginning.
+    /// </summary>
+    private static nint ToNative(string value) => Marshal.StringToCoTaskMemUTF8(value.Replace('\0', '\u0001'));
+
     private static nint AllocateUtf8(string? value)
-        => Marshal.StringToCoTaskMemUTF8(value ?? string.Empty);
+        => ToNative(value ?? string.Empty);
 
     /// <summary>Keeps "not given" (null) apart from "given but empty".</summary>
-    private static nint AllocateOptional(string? value) => value is null ? nint.Zero : Marshal.StringToCoTaskMemUTF8(value);
+    private static nint AllocateOptional(string? value) => value is null ? nint.Zero : ToNative(value);
 
     private static string ReadUtf8(nint value, string fallback)
     {
@@ -23,7 +29,7 @@ internal static class RustCore
         return Marshal.PtrToStringUTF8(value) ?? fallback;
     }
 
-    private static nint Utf8(string? value) => Marshal.StringToCoTaskMemUTF8(value ?? string.Empty);
+    private static nint Utf8(string? value) => ToNative(value ?? string.Empty);
 
     private static bool TryParseNativeJsonArray<T>(
         nint native,
@@ -303,27 +309,27 @@ internal static class RustCore
     private static extern nint TunnelFindConflictNative(nint candidate, nint others);
 
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_create", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalCreateNative(int cols, int rows);
+    private static extern TerminalHandle TerminalCreateNative(int cols, int rows);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_free", CallingConvention = CallingConvention.Cdecl)]
     private static extern void TerminalFreeNative(nint handle);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_feed", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalFeedNative(nint handle, nint input);
+    private static extern nint TerminalFeedNative(TerminalHandle handle, nint input);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_resize", CallingConvention = CallingConvention.Cdecl)]
-    private static extern void TerminalResizeNative(nint handle, int cols, int rows);
+    private static extern void TerminalResizeNative(TerminalHandle handle, int cols, int rows);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_clear", CallingConvention = CallingConvention.Cdecl)]
-    private static extern void TerminalClearNative(nint handle);
+    private static extern void TerminalClearNative(TerminalHandle handle);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_render_visible", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalRenderVisibleNative(nint handle);
+    private static extern nint TerminalRenderVisibleNative(TerminalHandle handle);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_render_all", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalRenderAllNative(nint handle);
+    private static extern nint TerminalRenderAllNative(TerminalHandle handle);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_spans", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalSpansNative(nint handle, int show);
+    private static extern nint TerminalSpansNative(TerminalHandle handle, int show);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_search", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalSearchNative(nint handle, nint query);
+    private static extern nint TerminalSearchNative(TerminalHandle handle, nint query);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_lines", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalLinesNative(nint handle, nint query, int max);
+    private static extern nint TerminalLinesNative(TerminalHandle handle, nint query, int max);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_bool", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int TerminalBoolNative(nint handle, int mode);
+    private static extern int TerminalBoolNative(TerminalHandle handle, int mode);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_encode_key", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint TerminalEncodeKeyNative(int key, int application);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_encode_control", CallingConvention = CallingConvention.Cdecl)]
@@ -413,7 +419,7 @@ internal static class RustCore
 
     public static string ShellQuote(string value)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(value);
+        nint input = ToNative(value);
         try
         {
             nint native = ShellQuoteNative(input);
@@ -438,7 +444,7 @@ internal static class RustCore
 
     public static bool TryValidateToken(string value, out string trimmed, out int status)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(value);
+        nint input = ToNative(value);
         try
         {
             status = ValidateTokenNative(input, out nint native);
@@ -463,7 +469,7 @@ internal static class RustCore
 
     public static bool TryValidateStrictIdentifier(string value, out string trimmed, out int status)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(value);
+        nint input = ToNative(value);
         try
         {
             status = ValidateStrictIdentifierNative(input, out nint native);
@@ -488,7 +494,7 @@ internal static class RustCore
 
     public static bool TryParseUptime(string value, out long seconds)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(value);
+        nint input = ToNative(value);
         try
         {
             int status = ParseUptimeNative(input, out seconds);
@@ -502,7 +508,7 @@ internal static class RustCore
 
     public static bool TryParseLoad(string value, out double load1, out double load5, out double load15)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(value);
+        nint input = ToNative(value);
         try
         {
             int status = ParseLoadNative(input, out load1, out load5, out load15);
@@ -516,8 +522,8 @@ internal static class RustCore
 
     public static bool TryParseCpu(string cpu1, string cpu2, out double cpuPercent)
     {
-        nint first = Marshal.StringToCoTaskMemUTF8(cpu1);
-        nint second = Marshal.StringToCoTaskMemUTF8(cpu2);
+        nint first = ToNative(cpu1);
+        nint second = ToNative(cpu2);
         try
         {
             int status = ParseCpuNative(first, second, out cpuPercent);
@@ -532,7 +538,7 @@ internal static class RustCore
 
     public static bool TryParseCores(string value, out int cores)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(value);
+        nint input = ToNative(value);
         try
         {
             int status = ParseCoresNative(input, out cores);
@@ -546,7 +552,7 @@ internal static class RustCore
 
     public static bool TryParseMemory(IEnumerable<string> lines, out MemoryNative memory)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(string.Join('\n', lines));
+        nint input = ToNative(string.Join('\n', lines));
         try
         {
             int status = ParseMemoryNative(input, out memory);
@@ -560,7 +566,7 @@ internal static class RustCore
 
     public static string ParseOsName(IEnumerable<string> lines)
     {
-        nint input = Marshal.StringToCoTaskMemUTF8(string.Join('\n', lines));
+        nint input = ToNative(string.Join('\n', lines));
         try
         {
             nint native = ParseOsNameNative(input);
@@ -1339,7 +1345,7 @@ internal static class RustCore
         try { return TunnelIsValidHostNative(input, allowWildcard ? 1 : 0) != 0; }
         finally { Marshal.FreeCoTaskMem(input); }
     }
-    public static string TunnelNormalizeBind(string bind)
+    public static string TunnelNormalizeBind(string? bind)
     {
         nint input = Utf8(bind);
         try { return ReadNative(TunnelNormalizeBindNative(input)); }
@@ -1406,35 +1412,34 @@ internal static class RustCore
         finally { Marshal.FreeCoTaskMem(othersPtr); Marshal.FreeCoTaskMem(candidatePtr); }
     }
 
-    public static nint TerminalCreate(int cols, int rows) => TerminalCreateNative(cols, rows);
-    public static void TerminalFree(nint handle) { if (handle != nint.Zero) TerminalFreeNative(handle); }
-    public static string TerminalFeed(nint handle, string input)
+    public static TerminalHandle TerminalCreate(int cols, int rows) => TerminalCreateNative(cols, rows);
+    public static string TerminalFeed(TerminalHandle handle, string input)
     {
         nint ptr = Utf8(input);
         try { return ReadNative(TerminalFeedNative(handle, ptr)); }
         finally { Marshal.FreeCoTaskMem(ptr); }
     }
-    public static void TerminalResize(nint handle, int cols, int rows) { if (handle != nint.Zero) TerminalResizeNative(handle, cols, rows); }
-    public static void TerminalClear(nint handle) { if (handle != nint.Zero) TerminalClearNative(handle); }
-    public static string TerminalRenderVisible(nint handle) => ReadNative(TerminalRenderVisibleNative(handle));
-    public static string TerminalRenderAll(nint handle) => ReadNative(TerminalRenderAllNative(handle));
-    public static string TerminalSpans(nint handle, bool show) => ReadNative(TerminalSpansNative(handle, show ? 1 : 0));
-    public static string TerminalSearch(nint handle, string query)
+    public static void TerminalResize(TerminalHandle handle, int cols, int rows) { if (!handle.IsInvalid) TerminalResizeNative(handle, cols, rows); }
+    public static void TerminalClear(TerminalHandle handle) { if (!handle.IsInvalid) TerminalClearNative(handle); }
+    public static string TerminalRenderVisible(TerminalHandle handle) => ReadNative(TerminalRenderVisibleNative(handle));
+    public static string TerminalRenderAll(TerminalHandle handle) => ReadNative(TerminalRenderAllNative(handle));
+    public static string TerminalSpans(TerminalHandle handle, bool show) => ReadNative(TerminalSpansNative(handle, show ? 1 : 0));
+    public static string TerminalSearch(TerminalHandle handle, string query)
     {
         nint ptr = Utf8(query);
         try { return ReadNative(TerminalSearchNative(handle, ptr)); }
         finally { Marshal.FreeCoTaskMem(ptr); }
     }
-    public static string TerminalLines(nint handle, string query, int max)
+    public static string TerminalLines(TerminalHandle handle, string query, int max)
     {
         nint ptr = Utf8(query);
         try { return ReadNative(TerminalLinesNative(handle, ptr, max)); }
         finally { Marshal.FreeCoTaskMem(ptr); }
     }
-    public static bool TerminalApplicationCursorKeys(nint handle) => handle != nint.Zero && TerminalBoolNative(handle, 1) != 0;
-    public static bool TerminalBracketedPaste(nint handle) => handle != nint.Zero && TerminalBoolNative(handle, 2) != 0;
-    public static bool TerminalCursorVisible(nint handle) => handle != nint.Zero && TerminalBoolNative(handle, 3) != 0;
-    public static bool TerminalAlternateScreen(nint handle) => handle != nint.Zero && TerminalBoolNative(handle, 4) != 0;
+    public static bool TerminalApplicationCursorKeys(TerminalHandle handle) => !handle.IsInvalid && TerminalBoolNative(handle, 1) != 0;
+    public static bool TerminalBracketedPaste(TerminalHandle handle) => !handle.IsInvalid && TerminalBoolNative(handle, 2) != 0;
+    public static bool TerminalCursorVisible(TerminalHandle handle) => !handle.IsInvalid && TerminalBoolNative(handle, 3) != 0;
+    public static bool TerminalAlternateScreen(TerminalHandle handle) => !handle.IsInvalid && TerminalBoolNative(handle, 4) != 0;
     public static byte[] TerminalEncodeKey(int key, bool application)
     {
         nint native = TerminalEncodeKeyNative(key, application ? 1 : 0);
@@ -1581,6 +1586,13 @@ internal static class RustCore
         protected override bool ReleaseHandle() { AlertEngineFreeNative(handle); return true; }
     }
 
+    /// <summary>Owns a Rust terminal screen. Closed tabs drop their buffer, so the runtime frees it.</summary>
+    public sealed class TerminalHandle() : SafeHandle(nint.Zero, ownsHandle: true)
+    {
+        public override bool IsInvalid => handle == nint.Zero;
+        protected override bool ReleaseHandle() { TerminalFreeNative(handle); return true; }
+    }
+
     public sealed class IncidentTrackerHandle() : SafeHandle(nint.Zero, ownsHandle: true)
     {
         public override bool IsInvalid => handle == nint.Zero;
@@ -1699,8 +1711,8 @@ internal static class RustCore
                     : "invalid_operation";
                 throw kind switch
                 {
-                    "argument" => new ArgumentException(error, "value"),
-                    "out_of_range" => new ArgumentOutOfRangeException("value", error),
+                    "argument" => new ArgumentException(error, nameof(args)),
+                    "out_of_range" => new ArgumentOutOfRangeException(nameof(args), error),
                     "not_supported" => new NotSupportedException(error),
                     _ => new InvalidOperationException(error)
                 };

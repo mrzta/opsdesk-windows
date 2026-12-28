@@ -18,7 +18,7 @@ public sealed class RustDnsCertificateCompatibilityTests
         DdnsComparer.NormalizeIp(value) ?? throw new InvalidOperationException("Expected native IP normalization.");
 
     [Fact]
-    public void DohResponseParserKeepsProviderNeutralResultShape()
+    public async Task DohResponseParserKeepsProviderNeutralResultShape()
     {
         string body = """
             {"Status":0,"AA":true,"AD":false,"Answer":[
@@ -26,7 +26,7 @@ public sealed class RustDnsCertificateCompatibilityTests
             ]}
             """;
         using var client = new DohDnsClient(new StubHandler(body));
-        DnsQueryResult result = client.QueryAsync("app.example.com", "A", "1.1.1.1").GetAwaiter().GetResult();
+        DnsQueryResult result = await client.QueryAsync("app.example.com", "A", "1.1.1.1", TestContext.Current.CancellationToken);
         Assert.True(result.Success);
         Assert.True(result.Authoritative);
         DnsAnswer answer = Assert.Single(result.Answers);

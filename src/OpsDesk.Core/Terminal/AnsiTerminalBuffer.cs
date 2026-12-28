@@ -11,7 +11,7 @@ public sealed class AnsiTerminalBuffer : IDisposable
     public const uint DefaultColor = 0xFF000000;
 
     private readonly Lock _gate = new();
-    private nint _handle;
+    private readonly RustCore.TerminalHandle _handle;
     private int _cols;
     private int _rows;
     private bool _disposed;
@@ -32,7 +32,7 @@ public sealed class AnsiTerminalBuffer : IDisposable
         _cols = Math.Clamp(cols, 10, 400);
         _rows = Math.Clamp(rows, 4, 200);
         _handle = RustCore.TerminalCreate(_cols, _rows);
-        if (_handle == nint.Zero)
+        if (_handle.IsInvalid)
             throw new InvalidOperationException("Rust terminal native core could not allocate the buffer.");
     }
 
@@ -183,8 +183,7 @@ public sealed class AnsiTerminalBuffer : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            RustCore.TerminalFree(_handle);
-            _handle = nint.Zero;
+            _handle.Dispose();
         }
     }
 }

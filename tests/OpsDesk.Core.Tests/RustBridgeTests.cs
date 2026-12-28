@@ -1,3 +1,4 @@
+using OpsDesk.Core.Connectors;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -56,4 +57,21 @@ public sealed partial class RustBridgeTests
 
     [GeneratedRegex(@"extern ""C"" fn (opsdesk_\w+)\s*\(([^)]*)\)")]
     private static partial Regex RustExport();
+
+    [Fact]
+    public void TheTerminalCursorShowsPastTheLastCharacter()
+    {
+        using var terminal = new OpsDesk.Core.Terminal.AnsiTerminalBuffer(20, 4);
+        terminal.Feed("$ ");
+        Assert.True(terminal.GetVisibleRowSpans(showCursor: true)[0][^1].Inverse);
+        Assert.DoesNotContain(terminal.GetVisibleRowSpans(showCursor: false)[0], span => span.Inverse);
+    }
+
+    [Fact]
+    public void AHiddenNulIsRejectedInsteadOfCuttingANameShort()
+    {
+        Assert.Throws<ArgumentException>(() => RemoteActionCommands.DockerRestart("web\0other"));
+        Assert.Throws<ArgumentException>(() => RemoteActionCommands.ValidateToken("/srv/data\0/child", "Path"));
+        Assert.EndsWith("/child'", RemoteActionCommands.ShellQuote("/srv/data\0/child"));
+    }
 }

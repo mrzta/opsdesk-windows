@@ -24,15 +24,11 @@ No OpsDesk account, no analytics, no telemetry, no ads. Data stays on your PC un
 
 **Keywords:** ssh, linux, docker, kubernetes, devops, sysadmin, server, monitoring, backup, restic, proxmox, homelab
 
-**What's new (2.1.26):**
-- Settings sync: save an encrypted copy of your hosts, monitors, alerts and settings to OneDrive or the Google Drive desktop folder and restore it on another PC; secrets are left out unless you choose to include them
-- OneDrive sign-in shows its code in a dialog; restore is all-or-nothing and cannot overwrite your settings half-way
-- Clicking a Windows notification opens OpsDesk on the right page
-- Fixed Settings freezing on slow or offline drives
-- Kubernetes: services, ingresses, storage, Helm, etcd snapshots and cert expiry; Databases page; Docker/Podman depth
-- DNS: read-only inventory from seven providers, email/DNS posture audit, propagation checks and domain-expiry alerts
-- Backups: edit plans, hooks, snapshot browse and restore, integrity checks, 3-2-1 posture
-- Mail server manager, patch advisor and encrypted local storage
+**What's new (2.2.5):**
+- New core: most of the logic behind the pages now runs in a built-in Rust library; pages and settings stay the same
+- Fleet cards, toolbars and Settings fit narrower windows without overlapping
+- Amazon Route 53 zones can no longer be connected; the other DNS providers are unchanged
+- Names with hidden characters are refused before a command is built
 
 **Privacy policy URL:** https://opsdesk.tools/privacy.html
 

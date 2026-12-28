@@ -15,8 +15,12 @@ public sealed class AlertEngine
         get => _reminderInterval;
         set
         {
-            _reminderInterval=value;
-            NativeInterop.RustCore.AlertEngineSetReminder(_native,value.Ticks);
+            // Host streams evaluate concurrently, and the Rust engine allows one caller at a time.
+            lock (_gate)
+            {
+                _reminderInterval=value;
+                NativeInterop.RustCore.AlertEngineSetReminder(_native,value.Ticks);
+            }
         }
     }
     private readonly NativeInterop.RustCore.AlertEngineHandle _native=NativeInterop.RustCore.AlertEngineNew();
