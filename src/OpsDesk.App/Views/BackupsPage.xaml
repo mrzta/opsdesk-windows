@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.BackupsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpsDesk.App.Views">
+
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnFindInvoked" />
+    </Page.KeyboardAccelerators>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <local:PageStack>
+            <StackPanel Spacing="2">
+                <TextBlock Text="Backups" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="260" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="ScopeCombo" HorizontalAlignment="Stretch" AutomationProperties.Name="Host" SelectionChanged="OnScopeChanged" />
+                <Button Grid.Column="1" x:Name="NewSetButton" Content="New backup set…" Style="{StaticResource AccentButtonStyle}" Click="OnNewSetClick">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="N" Modifiers="Control" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+                <DropDownButton Grid.Column="2" x:Name="RunButton" Content="Back up now">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout x:Name="RunMenu" Placement="BottomEdgeAlignedLeft" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <Button Grid.Column="3" x:Name="RefreshButton" Content="Refresh" Click="OnRefreshClick">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="R" Modifiers="Control" />
+                        <KeyboardAccelerator Key="F5" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+            <ComboBox x:Name="DebugCombo" Header="Demo state (no host is contacted)" Width="320" Visibility="Collapsed" SelectionChanged="OnDebugChanged" />
+
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="StatusBar" IsOpen="False" Visibility="{x:Bind StatusBar.IsOpen, Mode=OneWay}" IsClosable="True" />
+            <InfoBar x:Name="LegacyBar" IsOpen="False" Visibility="{x:Bind LegacyBar.IsOpen, Mode=OneWay}" IsClosable="True" Severity="Warning" />
+
+            <StackPanel x:Name="Body" Spacing="16">
+            <SelectorBar x:Name="Tabs" SelectionChanged="OnTabChanged">
+                <SelectorBarItem x:Name="OverviewTab" Text="Overview" IsSelected="True" />
+                <SelectorBarItem x:Name="SetsTab" Text="Backup sets" />
+                <SelectorBarItem x:Name="SnapshotsTab" Text="Snapshots" />
+                <SelectorBarItem x:Name="RestoreTab" Text="Restore" />
+            </SelectorBar>
+
+            <StackPanel x:Name="OverviewView" Spacing="12">
+                <VariableSizedWrapGrid x:Name="FilterPanel" Orientation="Horizontal" ItemWidth="172" ItemHeight="76" />
+                <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Find by name, host or type" QueryIcon="Find" TextChanged="OnSearchChanged" />
+                <StackPanel x:Name="OverviewPanel" Spacing="8" />
+            </StackPanel>
+
+            <StackPanel x:Name="SetsView" Spacing="12" Visibility="Collapsed">
+                <StackPanel x:Name="SetsPanel" Spacing="12" />
+                <StackPanel x:Name="AdoptPanel" Spacing="12" />
+            </StackPanel>
+
+            <StackPanel x:Name="SnapshotsView" Spacing="12" Visibility="Collapsed">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="SnapshotSetCombo" Header="Backup set" PlaceholderText="No backup sets" HorizontalAlignment="Stretch" SelectionChanged="OnSnapshotSetChanged" />
+                    <ComboBox Grid.Column="1" x:Name="SnapshotRepoCombo" Header="Repository" HorizontalAlignment="Stretch" SelectionChanged="OnSnapshotRepoChanged" />
+                    <Button Grid.Column="2" x:Name="CompareButton" Content="Compare" IsEnabled="False" VerticalAlignment="Bottom" ToolTipService.ToolTip="Tick two snapshots to compare them" Click="OnCompareClick" />
+                </Grid>
+                <TextBlock x:Name="SnapshotStatus" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <StackPanel x:Name="SnapshotsPanel" Spacing="6" />
+            </StackPanel>
+
+            <StackPanel x:Name="RestoreView" Spacing="12" Visibility="Collapsed">
+                <Border x:Name="RestoreForm" Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="12" RowSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ComboBox x:Name="RestoreSetCombo" Header="Backup set" HorizontalAlignment="Stretch" SelectionChanged="OnRestoreSetChanged" />
+                            <ComboBox Grid.Column="1" x:Name="RestoreRepoCombo" Header="From repository" HorizontalAlignment="Stretch" SelectionChanged="OnRestoreInputChanged" />
+                            <ComboBox Grid.Row="1" x:Name="RestoreSourceCombo" Header="What to restore" HorizontalAlignment="Stretch" SelectionChanged="OnRestoreInputChanged" />
+                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="RestoreSnapshotBox" Header="Snapshot" PlaceholderText="Newest" TextChanged="OnRestoreTextChanged" />
+                        </Grid>
+                        <RadioButtons x:Name="RestoreModes" Header="How" SelectionChanged="OnRestoreInputChanged">
+                            <RadioButton Content="Test it: restore to a temporary place, check it, then remove it" Tag="Test" />
+                            <RadioButton Content="Restore next to the live data, under a new name" Tag="NewTarget" />
+                            <RadioButton Content="Replace the live data" Tag="InPlace" />
+                        </RadioButtons>
+                        <TextBox x:Name="RestoreTargetBox" Visibility="Collapsed" TextChanged="OnRestoreTextChanged" />
+                    </StackPanel>
+                </Border>
+                <TextBlock x:Name="LastRestoreText" TextWrapping="Wrap" Visibility="Collapsed" />
+                <StackPanel x:Name="PlanPanel" />
+            </StackPanel>
+            </StackPanel>
+        </local:PageStack>
+    </ScrollViewer>
+</Page>

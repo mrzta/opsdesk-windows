@@ -1,0 +1,32 @@
+<Project>
+  <PropertyGroup>
+    <RustCoreManifest>$(MSBuildThisFileDirectory)rust\opsdesk-core\Cargo.toml</RustCoreManifest>
+    <RustCoreTarget Condition="'$(RuntimeIdentifier)' == 'win-x64' or (('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-x64') and '$(Platform)' == 'x64')">x86_64-pc-windows-msvc</RustCoreTarget>
+    <RustCoreTarget Condition="'$(RuntimeIdentifier)' == 'win-arm64' or (('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-arm64') and '$(Platform)' == 'ARM64')">aarch64-pc-windows-msvc</RustCoreTarget>
+    <RustCoreTarget Condition="'$(RustCoreTarget)' == ''">x86_64-pc-windows-msvc</RustCoreTarget>
+    <RustCoreDll>$(MSBuildThisFileDirectory)rust\opsdesk-core\target\$(RustCoreTarget)\release\opsdesk_core.dll</RustCoreDll>
+  </PropertyGroup>
+
+  <Target Name="BuildOpsDeskRustCore" BeforeTargets="Build">
+    <Exec Command="rustup target add $(RustCoreTarget)"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          StandardOutputImportance="low" />
+    <Exec Command="cargo build --release --target $(RustCoreTarget) --manifest-path &quot;$(RustCoreManifest)&quot;"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          StandardOutputImportance="low" />
+  </Target>
+
+  <Target Name="CopyOpsDeskRustCore" AfterTargets="Build">
+    <Copy SourceFiles="$(RustCoreDll)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(RustCoreDll)')" />
+  </Target>
+
+  <Target Name="PublishOpsDeskRustCore" AfterTargets="Publish">
+    <Copy SourceFiles="$(RustCoreDll)"
+          DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(RustCoreDll)')" />
+  </Target>
+</Project>

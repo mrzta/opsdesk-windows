@@ -1,0 +1,1712 @@
+[
+  {
+    "Id": "fcdd524737ba9fb7485d5f432802bffa7d8086ad1d64ba0379a2f13ec1f2d362",
+    "Created": "2026-11-30T20:42:59.875210894Z",
+    "Name": "/roundcube",
+    "Image": "sha256:b67ff95c367b3c191bc2379e2dc3a4f51ea7d4709614c0233ca79d3ecc6a77a1",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-30T20:43:11.487560095Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "roundcube/roundcubemail:latest",
+      "Labels": {
+        "com.docker.compose.project": "mail",
+        "com.docker.compose.service": "roundcube",
+        "com.docker.compose.project.working_dir": "/srv/stacks/mail",
+        "com.docker.compose.project.config_files": "/srv/stacks/mail/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "80/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/mail/roundcube/config",
+        "Destination": "/var/roundcube/config",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/mail/roundcube/db",
+        "Destination": "/var/roundcube/db",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "d8cddf3ffb0c9f25dccd368940750887eb8eadf87594a245562d5377eca1c9bf",
+    "Created": "2026-11-30T20:42:19.833342914Z",
+    "Name": "/duckdns",
+    "Image": "sha256:56366f7563434e224f4f4f5cde85eb2a8417827a6b83e1fd84e7d270134a272c",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-30T20:42:25.443200557Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "lscr.io/linuxserver/duckdns:latest",
+      "Labels": {
+        "com.docker.compose.project": "duckdns",
+        "com.docker.compose.service": "duckdns",
+        "com.docker.compose.project.working_dir": "/srv/stacks/duckdns",
+        "com.docker.compose.project.config_files": "/srv/stacks/duckdns/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/duckdns/config",
+        "Destination": "/config",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "ce234e61038fceb3f2cf88dc6ef00b074eac623386872d358133d9565464730c",
+    "Created": "2026-11-29T19:59:25.815475782Z",
+    "Name": "/opsdesk-site",
+    "Image": "sha256:0bacf24bb83b5ddad92c48ff71408669cfffabd9e7e5e9ac04c8491af73a572f",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-29T19:59:26.282637431Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "cr.example.com/opsdesk:site-08c7e50c2c67",
+      "Labels": {
+        "org.opencontainers.image.source": "https://example.com/site"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "80/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "44f584391193b79a5959398210581325e7003f63a6c72c13e5d5d851cd60783c",
+    "Created": "2026-11-29T11:21:32.142280968Z",
+    "Name": "/umami",
+    "Image": "sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-29T11:21:34.447853929Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "ghcr.io/umami-software/umami:3.5.0",
+      "Labels": {
+        "com.docker.compose.project": "umami",
+        "com.docker.compose.service": "umami",
+        "com.docker.compose.project.working_dir": "/srv/stacks/umami",
+        "com.docker.compose.project.config_files": "/srv/stacks/umami/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "3000/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "3c58858e9935e479a61fb2bb7da96ba1a206c2b817761163962ceb81d8e0e419",
+    "Created": "2026-11-29T00:46:36.134507285Z",
+    "Name": "/caddy",
+    "Image": "sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b",
+    "RestartCount": 7,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-29T01:15:28.552727532Z",
+      "FinishedAt": "2026-11-29T01:15:22.010303414Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "caddy:latest",
+      "Labels": {
+        "com.docker.compose.project": "caddy",
+        "com.docker.compose.service": "caddy",
+        "com.docker.compose.project.working_dir": "/srv/stacks/caddy",
+        "com.docker.compose.project.config_files": "/srv/stacks/caddy/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "edge6",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {
+        "443/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "443"
+          }
+        ],
+        "443/udp": [
+          {
+            "HostIp": "",
+            "HostPort": "443"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "80"
+          }
+        ]
+      }
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "2019/tcp": null,
+        "443/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "443"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "443"
+          }
+        ],
+        "443/udp": [
+          {
+            "HostIp": "::",
+            "HostPort": "443"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "443"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "80"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "80"
+          }
+        ]
+      },
+      "Networks": {
+        "edge6": {},
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/caddy/config",
+        "Destination": "/config",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/caddy/data",
+        "Destination": "/data",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/website/www",
+        "Destination": "/srv/www",
+        "RW": false
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/website/site/www",
+        "Destination": "/srv/site",
+        "RW": false
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/caddy/Caddyfile",
+        "Destination": "/etc/caddy/Caddyfile",
+        "RW": false
+      },
+      {
+        "Type": "bind",
+        "Source": "/var/log/us-ops/caddy",
+        "Destination": "/var/log/caddy",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "208ac1fc7a5d0b6b01198f3ccd26ff6c8ebd8cf3c84804aadb163b994564ccfc",
+    "Created": "2026-11-29T00:21:38.360996129Z",
+    "Name": "/gitea",
+    "Image": "sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-29T00:21:40.577385543Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "gitea/gitea:latest",
+      "Labels": {
+        "com.docker.compose.project": "gitea",
+        "com.docker.compose.service": "gitea",
+        "com.docker.compose.project.working_dir": "/srv/stacks/gitea",
+        "com.docker.compose.project.config_files": "/srv/stacks/gitea/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "edge6",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {
+        "2222/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "22"
+          }
+        ]
+      }
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "22/tcp": null,
+        "2222/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "22"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "22"
+          }
+        ],
+        "3000/tcp": null
+      },
+      "Networks": {
+        "edge6": {},
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/gitea/data",
+        "Destination": "/data",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/etc/localtime",
+        "Destination": "/etc/localtime",
+        "RW": false
+      },
+      {
+        "Type": "bind",
+        "Source": "/etc/timezone",
+        "Destination": "/etc/timezone",
+        "RW": false
+      }
+    ]
+  },
+  {
+    "Id": "0175730a68e93328b020c8886175e3f495799c72c5d35f6261c0a2f04b10737b",
+    "Created": "2026-11-29T00:16:38.983409738Z",
+    "Name": "/umami_db",
+    "Image": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-29T00:16:39.778714768Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "postgres:17-alpine",
+      "Labels": {
+        "com.docker.compose.project": "umami",
+        "com.docker.compose.service": "umami-db",
+        "com.docker.compose.project.working_dir": "/srv/stacks/umami",
+        "com.docker.compose.project.config_files": "/srv/stacks/umami/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "5432/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/umami/data/db",
+        "Destination": "/var/lib/postgresql/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "0719f720c6ae3a44b1258722d886e730c224be06090a94e1b17321383e0c3954",
+    "Created": "2026-11-29T00:13:53.609020572Z",
+    "Name": "/mailserver",
+    "Image": "sha256:95c253916e477c3dcd5caadf182978489f40cfdb29d694ca2bc6a0b51915bbe2",
+    "RestartCount": 3,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-29T00:14:36.240828334Z",
+      "FinishedAt": "2026-11-29T00:14:34.757830042Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "ghcr.io/docker-mailserver/docker-mailserver:latest",
+      "Labels": {
+        "com.docker.compose.project": "mail",
+        "com.docker.compose.service": "mailserver",
+        "com.docker.compose.project.working_dir": "/srv/stacks/mail",
+        "com.docker.compose.project.config_files": "/srv/stacks/mail/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "edge6",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {
+        "25/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "25"
+          }
+        ],
+        "465/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "465"
+          }
+        ],
+        "587/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "587"
+          }
+        ],
+        "993/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "993"
+          }
+        ]
+      }
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "110/tcp": null,
+        "143/tcp": null,
+        "25/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "25"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "25"
+          }
+        ],
+        "4190/tcp": null,
+        "465/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "465"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "465"
+          }
+        ],
+        "587/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "587"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "587"
+          }
+        ],
+        "993/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "993"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "993"
+          }
+        ],
+        "995/tcp": null
+      },
+      "Networks": {
+        "edge6": {},
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/caddy/data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/mail.us.example.com",
+        "Destination": "/certs",
+        "RW": false
+      },
+      {
+        "Type": "bind",
+        "Source": "/etc/localtime",
+        "Destination": "/etc/localtime",
+        "RW": false
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/mail/config",
+        "Destination": "/tmp/docker-mailserver",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/mail/data/mail",
+        "Destination": "/var/mail",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/mail/data/state",
+        "Destination": "/var/mail-state",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/mail/data/logs",
+        "Destination": "/var/log/mail",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "f8d5b206cc95e956d8cf9c976ea018605fd8cc1ad57f5c5dd65699614b5113e4",
+    "Created": "2026-11-29T00:00:07.968979439Z",
+    "Name": "/opsdesk-test",
+    "Image": "sha256:6a4230e32a5332c28f09133b62822868220769daa57d5034d227012d6f92b235",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-29T00:00:10.894332344Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "opsdesk-server:test",
+      "Labels": {
+        "com.docker.compose.project": "opsdesk-test",
+        "com.docker.compose.service": "opsdesk",
+        "com.docker.compose.project.working_dir": "/srv/stacks/opsdesk/deploy/test",
+        "com.docker.compose.project.config_files": "/srv/stacks/opsdesk/deploy/test/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "8742/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "volume",
+        "Source": "/var/lib/docker/volumes/opsdesk-test-data/_data",
+        "Destination": "/data",
+        "RW": true,
+        "Name": "opsdesk-test-data"
+      }
+    ]
+  },
+  {
+    "Id": "8ef56eef8c6354030009e1ee36991beba9103b352c49ae0a6083bdf140c0e49e",
+    "Created": "2026-11-28T13:49:02.906404215Z",
+    "Name": "/gitea-runner",
+    "Image": "sha256:09501115b020db95120141bd79ef51fb310f18ef6190f082f8b48a6170c08a2e",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-28T13:49:04.862031216Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "gitea/runner:latest",
+      "Labels": {
+        "com.docker.compose.project": "gitea-runner",
+        "com.docker.compose.service": "runner",
+        "com.docker.compose.project.working_dir": "/srv/stacks/gitea-runner",
+        "com.docker.compose.project.config_files": "/srv/stacks/gitea-runner/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/gitea-runner/config.yaml",
+        "Destination": "/config.yaml",
+        "RW": false
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/gitea-runner/data",
+        "Destination": "/data",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/var/run/docker.sock",
+        "Destination": "/var/run/docker.sock",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "9146c295768a78b8a113185ed1b29382fddf451851cd724a0318211abb2f738c",
+    "Created": "2026-11-27T10:05:33.021464527Z",
+    "Name": "/rustfs",
+    "Image": "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-27T10:05:36.015095113Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "rustfs/rustfs:latest",
+      "Labels": {
+        "com.docker.compose.project": "rustfs",
+        "com.docker.compose.service": "rustfs",
+        "com.docker.compose.project.working_dir": "/srv/stacks/rustfs",
+        "com.docker.compose.project.config_files": "/srv/stacks/rustfs/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "9000/tcp": null,
+        "9001/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/rustfs/data",
+        "Destination": "/data",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/rustfs/logs",
+        "Destination": "/logs",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "d6b66587ed32477184839b0ba03888aa23dbbeeb6abdf77ab71c361babe6e291",
+    "Created": "2026-11-27T10:04:19.622326779Z",
+    "Name": "/immich_redis",
+    "Image": "sha256:169567d6288e5f08aa141847c0c3e0864a32e727682ca6f052a20567c7103ef8",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-27T10:04:22.634987373Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "docker.io/valkey/valkey:latest",
+      "Labels": {
+        "com.docker.compose.project": "immich",
+        "com.docker.compose.service": "redis",
+        "com.docker.compose.project.working_dir": "/srv/stacks/immich",
+        "com.docker.compose.project.config_files": "/srv/stacks/immich/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "6379/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "9108f484b24ba2c0708306ae35b67703d2b0b792acf02366d458324b8a73904a",
+    "Created": "2026-11-25T19:40:55.488605018Z",
+    "Name": "/authentik_worker",
+    "Image": "sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T19:41:12.386300285Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "ghcr.io/goauthentik/server:2026.8",
+      "Labels": {
+        "com.docker.compose.project": "authentik",
+        "com.docker.compose.service": "worker",
+        "com.docker.compose.project.working_dir": "/srv/stacks/authentik",
+        "com.docker.compose.project.config_files": "/srv/stacks/authentik/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/certs",
+        "Destination": "/certs",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/media",
+        "Destination": "/media",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/templates",
+        "Destination": "/templates",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "43ed6ccebc64a3fb6d02ff5d8ba271bae6317b45dd716c9e52cef4890fe57db4",
+    "Created": "2026-11-25T19:40:55.488563869Z",
+    "Name": "/authentik_server",
+    "Image": "sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T19:41:12.900452368Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "ghcr.io/goauthentik/server:2026.8",
+      "Labels": {
+        "com.docker.compose.project": "authentik",
+        "com.docker.compose.service": "server",
+        "com.docker.compose.project.working_dir": "/srv/stacks/authentik",
+        "com.docker.compose.project.config_files": "/srv/stacks/authentik/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/certs",
+        "Destination": "/certs",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/media",
+        "Destination": "/media",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/templates",
+        "Destination": "/templates",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "7c791baf4d1d088334089fdcefb5fb028a6f7482b3b1c24ef8d5c04df677a5a5",
+    "Created": "2026-11-24T14:34:48.356103986Z",
+    "Name": "/nextcloud_cron",
+    "Image": "sha256:bac11c72bf8c716d963ca62e62cde8e963190202bf558dba8d981c7a61fabba6",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:45.095756591Z",
+      "FinishedAt": "2026-11-25T09:39:16.155670658Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "nextcloud:latest",
+      "Labels": {
+        "com.docker.compose.project": "nextcloud",
+        "com.docker.compose.service": "nextcloud-cron",
+        "com.docker.compose.project.working_dir": "/srv/stacks/nextcloud",
+        "com.docker.compose.project.config_files": "/srv/stacks/nextcloud/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "80/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/nextcloud/html",
+        "Destination": "/var/www/html",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/nextcloud/data",
+        "Destination": "/var/www/html/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "9a7633cd45725f705fd434772920a4df7b434df8b2afb47a6d77bd74086e5c21",
+    "Created": "2026-11-24T14:34:48.353954703Z",
+    "Name": "/nextcloud",
+    "Image": "sha256:bac11c72bf8c716d963ca62e62cde8e963190202bf558dba8d981c7a61fabba6",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:45.549650261Z",
+      "FinishedAt": "2026-11-25T09:39:15.925333755Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "nextcloud:latest",
+      "Labels": {
+        "com.docker.compose.project": "nextcloud",
+        "com.docker.compose.service": "nextcloud",
+        "com.docker.compose.project.working_dir": "/srv/stacks/nextcloud",
+        "com.docker.compose.project.config_files": "/srv/stacks/nextcloud/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "80/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/nextcloud/html",
+        "Destination": "/var/www/html",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/nextcloud/data",
+        "Destination": "/var/www/html/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "431785f6ece9aaed99032d8bfab772ceba7da1592becfe2aca122a56b5fa4b34",
+    "Created": "2026-11-24T10:56:41.87207969Z",
+    "Name": "/authentik_redis",
+    "Image": "sha256:ace7d4c03a63942082252ac7fbcd507d3e76347a79ea1dbc754894beedc5fc21",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:44.596880855Z",
+      "FinishedAt": "2026-11-25T09:39:15.995545984Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "redis:latest",
+      "Labels": {
+        "com.docker.compose.project": "authentik",
+        "com.docker.compose.service": "redis",
+        "com.docker.compose.project.working_dir": "/srv/stacks/authentik",
+        "com.docker.compose.project.config_files": "/srv/stacks/authentik/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "6379/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/redis",
+        "Destination": "/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "a48e477689bf772d78f8259e33a70e6b9f75de81394cbe6f7ab9b835a0473da2",
+    "Created": "2026-11-24T10:31:41.804128487Z",
+    "Name": "/nextcloud_redis",
+    "Image": "sha256:ace7d4c03a63942082252ac7fbcd507d3e76347a79ea1dbc754894beedc5fc21",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:43.630762419Z",
+      "FinishedAt": "2026-11-25T09:39:14.462023725Z",
+      "Error": ""
+    },
+    "Config": {
+      "Image": "redis:latest",
+      "Labels": {
+        "com.docker.compose.project": "nextcloud",
+        "com.docker.compose.service": "nextcloud-redis",
+        "com.docker.compose.project.working_dir": "/srv/stacks/nextcloud",
+        "com.docker.compose.project.config_files": "/srv/stacks/nextcloud/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "6379/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "fc9eb9083e78d29de1fa99d43960671c90b0e7cc4f5d956f6d45680c9599441e",
+    "Created": "2026-11-23T04:02:13.309804259Z",
+    "Name": "/immich_postgres",
+    "Image": "sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:44.639767717Z",
+      "FinishedAt": "2026-11-25T09:39:14.721745282Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0",
+      "Labels": {
+        "com.docker.compose.project": "immich",
+        "com.docker.compose.service": "database",
+        "com.docker.compose.project.working_dir": "/srv/stacks/immich",
+        "com.docker.compose.project.config_files": "/srv/stacks/immich/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "5432/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/immich/postgres",
+        "Destination": "/var/lib/postgresql/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "7bd5803585686375098a60d3199923d781b220de5700354928fd9e2f362a75df",
+    "Created": "2026-11-22T22:34:50.621677135Z",
+    "Name": "/nextcloud_db",
+    "Image": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:44.907209437Z",
+      "FinishedAt": "2026-11-25T09:39:16.561794803Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "postgres:17-alpine",
+      "Labels": {
+        "com.docker.compose.project": "nextcloud",
+        "com.docker.compose.service": "nextcloud-db",
+        "com.docker.compose.project.working_dir": "/srv/stacks/nextcloud",
+        "com.docker.compose.project.config_files": "/srv/stacks/nextcloud/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "5432/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/nextcloud/db",
+        "Destination": "/var/lib/postgresql/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "8d4ea9463803796bf93bf9e8f1ee16877ac19c1ae884113288f8e6fad5e103ec",
+    "Created": "2026-11-22T22:34:12.554523094Z",
+    "Name": "/authentik_postgres",
+    "Image": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:45.759254559Z",
+      "FinishedAt": "2026-11-25T09:39:15.918052033Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "postgres:16-alpine",
+      "Labels": {
+        "com.docker.compose.project": "authentik",
+        "com.docker.compose.service": "postgresql",
+        "com.docker.compose.project.working_dir": "/srv/stacks/authentik",
+        "com.docker.compose.project.config_files": "/srv/stacks/authentik/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "5432/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/authentik/database",
+        "Destination": "/var/lib/postgresql/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "356e7f9fda2cf5f305bb3ef8ef7323fcd8e1da02e6c1d1ab56ba77eb26965d37",
+    "Created": "2026-11-21T13:34:08.418042903Z",
+    "Name": "/jellyfin",
+    "Image": "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:45.900497653Z",
+      "FinishedAt": "2026-11-25T09:39:15.950778633Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "jellyfin/jellyfin:latest",
+      "Labels": {
+        "com.docker.compose.project": "jellyfin",
+        "com.docker.compose.service": "jellyfin",
+        "com.docker.compose.project.working_dir": "/srv/stacks/jellyfin",
+        "com.docker.compose.project.config_files": "/srv/stacks/jellyfin/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "8096/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/jellyfin/cache",
+        "Destination": "/cache",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/jellyfin/config",
+        "Destination": "/config",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/media",
+        "Destination": "/data/media",
+        "RW": false
+      }
+    ]
+  },
+  {
+    "Id": "dac5ad8f2ca1d6f446382449118fc8735f0ac860ef7bde1708d62ca90273f318",
+    "Created": "2026-11-21T13:33:41.728482934Z",
+    "Name": "/plex",
+    "Image": "sha256:6d778d41daae68f89115aa87a44ae14a96b23e71a2093da173b5a9aac4091336",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:45.423092489Z",
+      "FinishedAt": "2026-11-25T09:39:16.535485359Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "plexinc/pms-docker:latest",
+      "Labels": {
+        "com.docker.compose.project": "plex",
+        "com.docker.compose.service": "plex",
+        "com.docker.compose.project.working_dir": "/srv/stacks/plex",
+        "com.docker.compose.project.config_files": "/srv/stacks/plex/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "1900/udp": null,
+        "32400/tcp": null,
+        "32410/udp": null,
+        "32412/udp": null,
+        "32413/udp": null,
+        "32414/udp": null,
+        "32469/tcp": null,
+        "8324/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/plex/config",
+        "Destination": "/config",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/plex/transcode",
+        "Destination": "/transcode",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/media",
+        "Destination": "/data/media",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "dccf29b4274038899eee988633aa3b3c353332e1b91643801b04e45efab35143",
+    "Created": "2026-11-21T13:33:30.976796353Z",
+    "Name": "/immich_server",
+    "Image": "sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:46.179922719Z",
+      "FinishedAt": "2026-11-25T09:39:07.281142735Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "ghcr.io/immich-app/immich-server:release",
+      "Labels": {
+        "com.docker.compose.project": "immich",
+        "com.docker.compose.service": "immich-server",
+        "com.docker.compose.project.working_dir": "/srv/stacks/immich",
+        "com.docker.compose.project.config_files": "/srv/stacks/immich/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "2283/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/immich/local",
+        "Destination": "/data",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/immich/s3/library",
+        "Destination": "/data/library",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/immich/s3/profile",
+        "Destination": "/data/profile",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/immich/s3/thumbs",
+        "Destination": "/data/thumbs",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/immich/s3/upload",
+        "Destination": "/data/upload",
+        "RW": true
+      },
+      {
+        "Type": "bind",
+        "Source": "/etc/localtime",
+        "Destination": "/etc/localtime",
+        "RW": false
+      }
+    ]
+  },
+  {
+    "Id": "66736cd284d7070c0a92a7d3e69d70a7c7037463d48eb0551e8f8863fc0a13df",
+    "Created": "2026-11-21T13:33:23.589172566Z",
+    "Name": "/immich_machine_learning",
+    "Image": "sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:45.992502533Z",
+      "FinishedAt": "2026-11-25T09:39:08.749517493Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "ghcr.io/immich-app/immich-machine-learning:release",
+      "Labels": {
+        "com.docker.compose.project": "immich",
+        "com.docker.compose.service": "immich-machine-learning",
+        "com.docker.compose.project.working_dir": "/srv/stacks/immich",
+        "com.docker.compose.project.config_files": "/srv/stacks/immich/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/immich/model-cache",
+        "Destination": "/cache",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "1e288d6bc08d3b0468a658c2c66f1381ffd5fa1cf03111e6a7a81a1fe5cb752c",
+    "Created": "2026-11-21T13:31:43.724718206Z",
+    "Name": "/vw-personal",
+    "Image": "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:46.097705767Z",
+      "FinishedAt": "2026-11-25T09:39:11.720903314Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "vaultwarden/server:latest",
+      "Labels": {
+        "com.docker.compose.project": "vw-personal",
+        "com.docker.compose.service": "vw-personal",
+        "com.docker.compose.project.working_dir": "/srv/stacks/vw-personal",
+        "com.docker.compose.project.config_files": "/srv/stacks/vw-personal/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "80/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/vw-personal/data",
+        "Destination": "/data",
+        "RW": true
+      }
+    ]
+  },
+  {
+    "Id": "2791f36023df60f0ba49d37dc985f58cb37435ce6cf97fc8aad16e05f78ac615",
+    "Created": "2026-11-21T13:31:40.913833495Z",
+    "Name": "/vaultwarden",
+    "Image": "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "OOMKilled": false,
+      "ExitCode": 0,
+      "StartedAt": "2026-11-25T09:39:46.040227246Z",
+      "FinishedAt": "2026-11-25T09:39:13.793723559Z",
+      "Error": "",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": []
+      }
+    },
+    "Config": {
+      "Image": "vaultwarden/server:latest",
+      "Labels": {
+        "com.docker.compose.project": "vaultwarden",
+        "com.docker.compose.service": "vaultwarden",
+        "com.docker.compose.project.working_dir": "/srv/stacks/vaultwarden",
+        "com.docker.compose.project.config_files": "/srv/stacks/vaultwarden/docker-compose.yml"
+      }
+    },
+    "HostConfig": {
+      "NetworkMode": "proxy",
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "80/tcp": null
+      },
+      "Networks": {
+        "proxy": {}
+      }
+    },
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/stacks/vaultwarden/data",
+        "Destination": "/data",
+        "RW": true
+      }
+    ]
+  }
+]

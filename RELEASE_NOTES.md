@@ -1,0 +1,39 @@
+### What's new (v2.2.9)
+
+- **Updates come to you:** OpsDesk looks for a new version once a day and tells you when there is one. *Install and restart* does the rest. You can switch the daily check off in *Settings*. The Microsoft Store version is still updated by the Store.
+- **Email page removed.** Before 2.2.9, deleting a mailbox there also erased its mail on the server.
+- **Backups, databases and security reworked:** clearer pages with fewer steps. Open each installed backup set once with *Edit* and *Save*, so its server gets the new scripts.
+- **No more good news about things nobody checked:** Security, Containers and the monitor import now say when a server could not be read. A site that fails its first check shows "Retrying" instead of "Up".
+- **Notifications:** snooze now also works for backups, DNS and security, there are no false "Recovered" messages any more, and all notification settings are together on *Alerts*.
+- **Easier to reach:** *Run on hosts* has a button on Fleet, *More pages* can open a page directly, and the buttons of a container stay visible in a narrow window.
+- **Files:** the copy arrows point the right way.
+- **Smaller and simpler inside:** more of the logic runs in the built-in Rust library, and unused code is gone. The "Linux Agent" choice, which never worked, is gone too; every server uses SSH.
+
+### What's new (v2.2.5)
+
+- **New core:** most of the logic behind the pages (containers, Kubernetes, databases, DNS, monitoring, security and the terminal) now runs in a built-in Rust library. Pages and settings stay the same, and nothing extra has to be installed.
+- **Route 53 removed:** Amazon Route 53 zones can no longer be connected. The other DNS providers are unchanged.
+- **Safer commands:** names with hidden characters are refused before a command is built.
+
+### What's new (v2.2.4)
+
+- **Fleet layout fixes:** KPI strip switches to a 2×2 grid on narrower windows instead of crushing cards; OS/group metadata and CPU/memory/disk header rows no longer overlap; host footer uptime/load and action buttons share one aligned row.
+- **Responsive toolbars & overflow fixes:** wrapped header action bars on Certificates & DNS and Data & Backups in horizontal scroll views, widened Settings (`MaxWidth="920"`) with scrollable Logging/About button rows, wrapped the Alerts subtitle, and separated the AI Ops message copy button from the role/timestamp header.
+- **Reliability fixes:** thread-safe toast progress sequence counter, null/surrogate-safe tray balloon truncation with post-show cleanup, and a shutdown guard preventing background monitors from starting after the window closes.
+- **Microsoft Store package:** multi-arch `x64` + `ARM64` bundle (`2.2.4.0`).
+
+### What's new (v2.2.2)
+
+- **Updates now come from GitHub:** *Settings > Check for updates* looks at github.com/mrzta/opsdesk, where every new version can be downloaded without an account.
+- **One file to install:** download the setup file there and run it.
+
+### What's new (v2.2.0)
+
+- **Security page redesigned:** per-host grades and passed checks, findings you can accept as a risk, intrusion prevention (local attacks in full, community blocklist as a count with IP lookup), and Exposure, Access and Credentials tabs. Pausing enforcement asks you to type the host name and resumes on its own.
+- **DNS zones redesigned:** a zones list with a detail pane, provider icons, record counts and issue badges. Providers connect with read-only tokens kept encrypted (only the last 4 characters are ever shown again); the old single Cloudflare token moves over automatically.
+- **Read-only DNS health checks** on every zone, refreshed in the background: exposed proxied origins, dangling CNAMEs, stale host IPs, SPF, DKIM, DMARC, CAA, DNSSEC and nameserver mismatches. Findings raise notifications.
+- **Optional Terraform drift check per zone:** compares live records with your Terraform state, read-only (never plans or applies).
+- **Data & Backups redesigned:** one page for the whole fleet with an A–F data-safety grade for every database, volume and path. Backup sets use restic or borg, with multiple repositories including off-site, scheduled checks and automatic test restores.
+- **Safer restores:** test restores go to a temporary container or folder; real restores default to a new target, and restoring in place takes a fresh safety snapshot first.
+- **Backup alerts:** failed runs, stale snapshots, failed checks and failed test restores now send notifications.
+- **New home:** OpsDesk now lives in this repository, and the in-app update check follows it.

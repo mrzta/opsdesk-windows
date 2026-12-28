@@ -1,0 +1,81 @@
+#!/bin/sh
+# OpsDesk pre-commit: blocks secrets and personal configuration, then builds and tests.
+# Bypass in an emergency: git commit --no-verify
+# Install once per clone: pwsh scripts/Install-Hooks.ps1   (sets core.hooksPath to .githooks)
+# Per-line escape hatch for a verified false positive: put "allowlist" in a comment on that line.
+# Your own private terms (hostnames, IPs, usernames) go in .git/info/opsdesk-private-terms - never committed.
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+git diff --cached --quiet && exit 0
+
+fail() { printf '\n[pre-commit] BLOCKED: %s\n' "$1" >&2; exit 1; }
+
+command -v grep >/dev/null 2>&1 && command -v head >/dev/null 2>&1 || fail "grep/head not on PATH, cannot run checks"
+
+# 1. Runtime data, personal config and key material must never be committed.
+blocked=$(printf '%s\n' "$staged" | grep -Ei '(^|/)(hosts|keepass|logging|security|certs|alerts|schedules|ai-config|storage-profiles)\.json$|(^|/)known_hosts(\.json|\.bak)?$|\.local\.(json|ya?ml|config|props)$|(^|/)\.env(\..*)?$|\.(kdbx|pfx|p12|pem|key|ppk|cer)$|(^|/)id_(rsa|ed25519|ecdsa)$|(^|/)crash\.log$|\.log$')
+[ -n "$blocked" ] && fail "these look like runtime data, personal configuration or key material:
+$blocked"
+
+# Added lines outside tests and the hook itself (tests hold fake fixtures for the log redactor).
+added=$(git diff --cached -U0 --no-color -- . ':(exclude)tests' ':(exclude).githooks' | grep -E '^\+' | grep -v '^+++' | grep -vi 'allowlist')
+# Added lines everywhere except the hook (for private terms, tests must be clean too).
+added_all=$(git diff --cached -U0 --no-color -- . ':(exclude).githooks' | grep -E '^\+' | grep -v '^+++' | grep -vi 'allowlist')
+
+# 2. Credentials.
+hit=$(printf '%s\n' "$added" | grep -E 'AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|AIza[0-9A-Za-z_-]{35}|(password|passwd|secret|token|apikey|api_key)["'"'"']?[ ]*[:=][ ]*["'"'"'][^"'"'"' ]{12,}["'"'"']' | head -5)
+[ -n "$hit" ] && fail "possible credential in staged changes:
+$(printf '%s\n' "$hit" | cut -c1-90)"
+
+# 3. Personal configuration: private network addresses, user profile paths, real e-mail addresses.
+#    Windows version numbers such as 10.0.19041.0 are not IPs, so they are filtered first.
+hit=$(printf '%s\n' "$added" | grep -vE '10\.0\.[0-9]{5}' | grep -E '(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})([^0-9]|$)|[Cc]:\\+Users\\+[A-Za-z0-9_.-]+\\|/home/[a-z][a-z0-9_-]+/|(^|[^A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(com|net|org|io|uk|dev|co|me|app|cloud)([^A-Za-z0-9]|$)' | grep -vE '@(example\.(com|org|net)|users\.noreply\.(github|gitea)\.com|noreply\.[a-z.]+)|\$env:|%USERPROFILE%|%LOCALAPPDATA%|Users\\\\?(Public|Default|<)' | head -5)
+[ -n "$hit" ] && fail "personal configuration in staged changes (private IP, user path or e-mail). Use placeholders such as 192.0.2.10 / example.com / %USERPROFILE%:
+$(printf '%s\n' "$hit" | cut -c1-90)"
+
+# 4. Owner-specific terms kept locally in .git (hostnames, domains, usernames...). Applies to tests as well.
+privfile="$(git rev-parse --git-dir)/info/opsdesk-private-terms"
+if [ -f "$privfile" ]; then
+  tmp=$(mktemp) && grep -vE '^[[:space:]]*(#|$)' "$privfile" > "$tmp"
+  if [ -s "$tmp" ]; then
+    hit=$(printf '%s\n' "$added_all" | grep -Ei -f "$tmp" | head -5)
+    rm -f "$tmp"
+    [ -n "$hit" ] && fail "matches a term in .git/info/opsdesk-private-terms (personal data):
+$(printf '%s\n' "$hit" | cut -c1-90)"
+  else
+    rm -f "$tmp"
+  fi
+else
+  printf '[pre-commit] note: no .git/info/opsdesk-private-terms yet (run scripts/Install-Hooks.ps1)\n' >&2
+fi
+
+# 5. Merge-conflict markers.
+git diff --cached -U0 --no-color | grep -qE '^\+(<{7}|>{7})( |$)' && fail "merge conflict markers in staged changes"
+
+# 6. Build and tests, only when code changed. Deleted files count too. The C# tests load the Rust core, so Rust changes run both.
+changed=$(git diff --cached --name-only)
+rust='^rust/|^rust-toolchain\.toml$'
+if printf '%s\n' "$changed" | grep -Eq "$rust"; then
+  command -v cargo >/dev/null 2>&1 || PATH="$HOME/.cargo/bin:$PATH"
+  command -v cargo >/dev/null 2>&1 || fail "cargo not found on PATH (use --no-verify to skip)"
+  printf '[pre-commit] running Rust tests...\n'
+  out=$(cargo test --locked --manifest-path rust/opsdesk-core/Cargo.toml 2>&1) || { printf '%s\n' "$out" | tail -25 >&2; fail "Rust tests failed"; }
+fi
+
+if printf '%s\n' "$changed" | grep -Eq "$rust"'|^(src|tests)/|\.csproj$|\.slnx$|Directory\.Build\.(props|targets)$'; then
+  if ! command -v dotnet >/dev/null 2>&1; then
+    for d in "/c/Program Files/dotnet" "/mnt/c/Program Files/dotnet"; do [ -d "$d" ] && PATH="$d:$PATH"; done
+  fi
+  command -v dotnet >/dev/null 2>&1 || fail "dotnet not found on PATH (use --no-verify to skip)"
+  export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+  if [ "$OPSDESK_HOOK_FULL" = "1" ] || printf '%s\n' "$staged" | grep -Eq '^src/OpsDesk\.App/'; then
+    printf '[pre-commit] building solution...\n'
+    out=$(dotnet build OpsDesk.slnx -c Debug --nologo -v q 2>&1) || { printf '%s\n' "$out" | grep -E ' error |error:' | sort -u | head -15 >&2; fail "build failed"; }
+  fi
+
+  printf '[pre-commit] running Core tests...\n'
+  out=$(dotnet test --project tests/OpsDesk.Core.Tests/OpsDesk.Core.Tests.csproj --nologo 2>&1) || { printf '%s\n' "$out" | tail -25 >&2; fail "tests failed"; }
+fi
+
+exit 0

@@ -1,0 +1,25 @@
+## .NET / Visual Studio / WinUI
+bin/
+obj/
+artifacts/
+dist/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+*.log
+*.nupkg
+*.snupkg
+AppPackages/
+BundleArtifacts/
+*.appx
+*.msix
+*.appxsym
+.idea/
+.vscode/
+!/.vscode/extensions.json
+Thumbs.db
+.DS_Store
+rust/**/target/

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.DiscoveryPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpsDesk.App.Views">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <local:PageStack>
+            <StackPanel Spacing="2">
+                <TextBlock Text="Discover &amp; Import" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Find your servers instead of typing them in. Nothing is added until you tick it and press Add. Everything stays on this PC." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Find servers" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                               Text="“This PC” reads your OpenSSH config and known_hosts files. “Local network” checks each address on your subnet(s) for an open SSH (22, 2222) or Proxmox (8006) port; it only connects and reads the SSH banner. Only scan networks you are allowed to scan." />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Scan this PC (ssh config, known_hosts)" Click="OnScanPcClick" />
+                        <Button x:Name="LanButton" Content="Scan local network" Click="OnScanLanClick" />
+                        <Button Content="Generate / Deploy SSH Key…" Click="OnKeyWizardClick" />
+                        <Button x:Name="StopButton" Content="Stop" Visibility="Collapsed" Click="OnStopClick" />
+                    </StackPanel>
+                    <ProgressBar x:Name="ScanProgress" Visibility="Collapsed" />
+                    <TextBlock x:Name="ScanStatus" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="ResultsCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Results" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                            <ColumnDefinition Width="1.4*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="UserBox" Header="Username (when not in ssh config)" Text="root" />
+                        <TextBox x:Name="GroupBox" Grid.Column="1" Header="Group" Text="Discovered" />
+                        <ComboBox x:Name="DefaultKeyCombo" Grid.Column="2" Header="Default SSH private key" PlaceholderText="Select SSH key…" HorizontalAlignment="Stretch" SelectionChanged="OnDefaultKeySelectionChanged" />
+                    </Grid>
+                    <TextBlock x:Name="KeysSummaryText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <StackPanel x:Name="ResultsPanel" Spacing="6" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Select all" Click="OnSelectAllClick" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Content="Add selected hosts" Click="OnAddSelectedClick" />
+                    </StackPanel>
+                    <TextBlock Text="Pick a default SSH key above or override individual servers on each row. For passphrase-protected keys or password sign-in, click Edit on the host afterwards." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Move your setup" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                               Text="Export your host list to a file to use on another PC. Exports never include passwords, passphrases or KeePass entries." />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Export hosts…" Click="OnExportClick" />
+                        <Button Content="Import hosts…" Click="OnImportClick" />
+                    </StackPanel>
+                    <TextBlock x:Name="TransferStatus" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="What does this server run?" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="Runs read-only checks (no changes) and shows which OpsDesk pages apply." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox x:Name="HostCombo" Width="240" PlaceholderText="No hosts yet" />
+                        <Button x:Name="DetectServicesButton" Content="Detect services" Click="OnDetectClick" />
+                    </StackPanel>
+                    <ProgressBar x:Name="DetectBusy" IsIndeterminate="True" Visibility="Collapsed" />
+                    <TextBlock x:Name="DetectStatus" FontSize="12" TextWrapping="Wrap" />
+                    <StackPanel x:Name="DetectPanel" Spacing="4" />
+                </StackPanel>
+            </Border>
+        </local:PageStack>
+    </ScrollViewer>
+</Page>

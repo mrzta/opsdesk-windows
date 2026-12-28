@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.TunnelsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpsDesk.App.Views">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <local:PageStack>
+            <Grid ColumnSpacing="8" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="2">
+                    <TextBlock Text="SSH Tunnels" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock Text="Persistent local (-L), remote (-R) and SOCKS5 (-D) forwards with auto-reconnect and 1-click browser handoff" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Padding="0,0,0,4">
+                        <ComboBox x:Name="HostFilterCombo" Width="190" PlaceholderText="All hosts" SelectionChanged="OnHostFilterChanged" ToolTipService.ToolTip="Filter tunnels by host" />
+                        <Button Content="+ New Tunnel" Click="OnNewTunnelClick" />
+                        <Button Content="Quick Tunnel &amp; Open…" Style="{StaticResource AccentButtonStyle}" Click="OnQuickTunnelClick" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <!-- Summary KPIs -->
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Active tunnels" Style="{StaticResource SectionLabelStyle}" />
+                        <TextBlock x:Name="ActiveCountText" Text="0" FontSize="22" FontWeight="SemiBold" Foreground="#4ADE80" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Saved tunnels" Style="{StaticResource SectionLabelStyle}" />
+                        <TextBlock x:Name="SavedCountText" Text="0" FontSize="22" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Forwarded connections" Style="{StaticResource SectionLabelStyle}" />
+                        <TextBlock x:Name="RequestCountText" Text="0" FontSize="22" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <InfoBar x:Name="StatusBanner" IsOpen="False" IsClosable="True" />
+
+            <StackPanel x:Name="TunnelsPanel" Spacing="10" />
+        </local:PageStack>
+    </ScrollViewer>
+</Page>

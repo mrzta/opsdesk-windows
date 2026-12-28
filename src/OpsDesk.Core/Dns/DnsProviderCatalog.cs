@@ -1,0 +1,59 @@
+namespace OpsDesk.Core.Dns;
+
+/// <summary>Provider-specific connect form, token page and minimum read-only scope.</summary>
+public sealed record DnsProviderProfile(
+    DnsProviderKind Kind,
+    string Label,
+    string TokenLabel,
+    string TokenPlaceholder,
+    bool NeedsSecret,
+    string SecretLabel,
+    string TokenUrl,
+    string ScopeHint,
+    string AccountHint);
+
+public static class DnsProviderCatalog
+{
+    public static IReadOnlyList<DnsProviderProfile> All { get; } =
+    [
+        new(DnsProviderKind.Cloudflare, "Cloudflare", "API token", "paste a scoped API token",
+            false, "",
+            "https://dash.cloudflare.com/profile/api-tokens",
+            "Zone → Zone → Read; Zone → DNS → Read. No edit permissions.",
+            "Account"),
+        new(DnsProviderKind.Hetzner, "Hetzner DNS", "API token", "paste a Hetzner DNS token",
+            false, "",
+            "https://dns.hetzner.com/settings/api-token",
+            "Read-only DNS API token.",
+            "Hetzner project"),
+        new(DnsProviderKind.DigitalOcean, "DigitalOcean", "Personal access token", "dop_v1_…",
+            false, "",
+            "https://cloud.digitalocean.com/account/api/tokens",
+            "Read-only scope for domains.",
+            "DigitalOcean team"),
+        new(DnsProviderKind.Bunny, "Bunny DNS", "API key", "paste a Bunny API key",
+            false, "",
+            "https://dash.bunny.net/account/settings",
+            "Account API key with read-only DNS access.",
+            "Bunny account"),
+        new(DnsProviderKind.Desec, "deSEC", "API token", "paste a deSEC token",
+            false, "",
+            "https://desec.io/tokens",
+            "Read-only token scoped to the zones you want to inspect.",
+            "deSEC account"),
+        new(DnsProviderKind.Porkbun, "Porkbun", "API key", "pk1_…",
+            true, "Secret API key",
+            "https://porkbun.com/account/api",
+            "Enable API access; the key only needs DNS read.",
+            "Porkbun account")
+    ];
+
+    public static DnsProviderProfile For(DnsProviderKind kind) => All.First(p => p.Kind == kind);
+
+    public static string ProviderUrl(DnsProviderKind kind, DnsZoneInfo zone) =>
+        DnsCore.Text("providerUrl", new()
+        {
+            ["provider"] = kind.ToString(),
+            ["zone"] = DnsCore.Node(zone, DnsCoreJson.Default.DnsZoneInfo)
+        });
+}

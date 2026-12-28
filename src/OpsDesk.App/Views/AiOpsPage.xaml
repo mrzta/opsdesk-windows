@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.AiOpsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:OpsDesk.App.ViewModels">
+
+    <Grid Padding="24,16,24,24">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Collapsible Left Column: Plug-and-Play AI Provider & Context Controls -->
+        <Border
+            x:Name="ConfigDrawer"
+            Width="356"
+            Margin="0,0,16,0"
+            Visibility="Collapsed">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="14" Padding="0,0,6,16">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="AI Backend &amp; Context" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Use OpenAI, OpenRouter, Gemini, Open WebUI, OpenCode, Groq, Ollama, LM Studio, or Hermes over SSH." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel Spacing="10">
+                            <ComboBox x:Name="PresetCombo" Header="AI Backend" PlaceholderText="Select AI provider…" HorizontalAlignment="Stretch" SelectionChanged="OnPresetChanged" />
+
+                            <!-- Hermes-specific Controls -->
+                            <StackPanel x:Name="HermesPanel" Spacing="10">
+                                <ComboBox x:Name="HermesHostCombo" Header="Hermes SSH Host" PlaceholderText="No SSH hosts yet" HorizontalAlignment="Stretch" />
+                                <TextBox x:Name="HermesBinBox" Header="Hermes Binary Path" PlaceholderText="hermes" />
+                                <ComboBox x:Name="HermesReasoningCombo" Header="Reasoning Effort" HorizontalAlignment="Stretch" SelectedIndex="3">
+                                    <ComboBoxItem Content="default" />
+                                    <ComboBoxItem Content="none" />
+                                    <ComboBoxItem Content="low" />
+                                    <ComboBoxItem Content="medium" />
+                                    <ComboBoxItem Content="high" />
+                                </ComboBox>
+                                <CheckBox x:Name="HermesSafeModeCheck" Content="Safe Mode (--safe-mode; requires explicit Model)" IsChecked="False" />
+                            </StackPanel>
+
+                            <!-- Direct HTTP API Controls -->
+                            <StackPanel x:Name="HttpApiPanel" Spacing="10" Visibility="Collapsed">
+                                <TextBox x:Name="BaseUrlBox" Header="API Base URL" PlaceholderText="https://api.openai.com/v1" />
+                                <PasswordBox x:Name="ApiKeyBox" Header="API Key (DPAPI-encrypted, optional for Ollama)" PlaceholderText="Leave blank to keep saved key" />
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <NumberBox x:Name="TemperatureBox" Header="Temperature" Minimum="0" Maximum="2" SmallChange="0.1" Value="0.2" SpinButtonPlacementMode="Compact" />
+                                    <NumberBox x:Name="MaxTokensBox" Grid.Column="1" Header="Max Tokens" Minimum="128" Maximum="32768" SmallChange="256" Value="2048" SpinButtonPlacementMode="Compact" />
+                                </Grid>
+                                <TextBox x:Name="CustomHeadersBox" Header="Custom Headers (optional, Key: Value per line)" AcceptsReturn="True" Height="56" PlaceholderText="HTTP-Referer: https://example.com" />
+                            </StackPanel>
+
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ModelCombo" Header="Model Override (optional for Hermes)" IsEditable="True" HorizontalAlignment="Stretch" PlaceholderText="Leave blank for Hermes default" />
+                                <Button Grid.Column="1" Content="Fetch" VerticalAlignment="Bottom" Click="OnFetchModelsClick" ToolTipService.ToolTip="Query available models" />
+                            </Grid>
+
+                            <TextBox x:Name="SystemPromptBox" Header="System Prompt" AcceptsReturn="True" TextWrapping="Wrap" Height="88" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Style="{StaticResource AccentButtonStyle}" Content="Save Config" Click="OnSaveConfigClick" />
+                                <Button x:Name="TestApiButton" Content="Test Backend" Click="OnTestApiClick" />
+                                <ProgressRing x:Name="ConfigBusyRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
+                            </StackPanel>
+
+                            <InfoBar x:Name="ConfigStatusBar" IsOpen="False" IsClosable="True" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Context Shared With AI" FontWeight="SemiBold" />
+                            <TextBlock Text="Choose which live infrastructure telemetry is attached to prompts:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <CheckBox x:Name="IncludeMetricsCheck" Content="Live CPU, RAM, Disk &amp; Network I/O" IsChecked="True" />
+                            <CheckBox x:Name="IncludeAuditCheck" Content="Hardware, RAID, SMART &amp; Warnings" IsChecked="True" />
+                            <CheckBox x:Name="IncludeDockerCheck" Content="Docker Containers &amp; Compose Stacks" IsChecked="True" />
+                            <CheckBox x:Name="IncludeBackupsCheck" Content="Backup Jobs, Timers &amp; Status" IsChecked="True" />
+                            <CheckBox x:Name="IncludeServicesCheck" Content="Systemd Services, Timers &amp; Cron" IsChecked="True" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Main Column: Live AI Ops Workspace -->
+        <Grid Grid.Column="1" RowSpacing="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Bar: Title, Backend Badge, Target Host Context, Setup AI, Config Toggle -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="AI Ops Assistant" Style="{StaticResource TitleTextBlockStyle}" />
+                        <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,2" VerticalAlignment="Center">
+                            <TextBlock x:Name="BackendBadgeText" Text="AI Ops" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="320" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind Session.MetaText, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Padding="0,0,0,2">
+                        <ComboBox x:Name="TargetHostCombo" Width="210" PlaceholderText="Select host context" VerticalAlignment="Center" ToolTipService.ToolTip="Infrastructure context attached to prompts" />
+
+                        <Button Content="Setup AI…" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnOpenAiSetupClick" />
+
+                        <ToggleButton AutomationProperties.Name="Backend and context" x:Name="ConfigToggleBtn" VerticalAlignment="Center" Click="OnToggleConfigClick">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE713;" FontSize="13" />
+                                <TextBlock Text="Backend &amp; Context" />
+                            </StackPanel>
+                        </ToggleButton>
+
+                        <Button Content="Clear Chat" VerticalAlignment="Center" Click="OnClearChatClick" />
+                    </StackPanel>
+                </ScrollViewer>
+            </StackPanel>
+
+            <!-- Context Nav & Quick Prompts -->
+            <StackPanel Grid.Row="1" Spacing="8">
+                <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Padding="0,0,0,2">
+                        <Button Content="Audit &amp; Risks" Click="OnQuickPromptClick" Tag="Review the attached server metrics and audit data. Highlight the top risks, bottlenecks, and concrete next steps." />
+                        <Button Content="Explain Load" Click="OnQuickPromptClick" Tag="Analyze current CPU, memory, load average, and top processes. What is driving load right now and is anything abnormal?" />
+                        <Button Content="Check Backups" Click="OnQuickPromptClick" Tag="Review all backup jobs, timers, and RAID status. Are backups healthy and what should be improved?" />
+                        <Button Content="Docker Health" Click="OnQuickPromptClick" Tag="Inspect all Docker containers and Compose stacks. Flag any restarting, unhealthy, or stopped containers and suggest fixes." />
+                        <Button Content="Security Review" Click="OnQuickPromptClick" Tag="Review SSH hardening, firewall, listening ports, and security posture. Suggest safe hardening improvements." />
+                    </StackPanel>
+                </ScrollViewer>
+            </StackPanel>
+
+            <!-- Chat Stream Card (App-Lifetime Session — Survives Tab Switches!) -->
+            <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="14">
+                <Grid RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Live Streaming Progress Banner -->
+                    <StackPanel Spacing="6" Visibility="{x:Bind Session.BusyVisibility, Mode=OneWay}">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ProgressRing Width="16" Height="16" IsActive="True" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Session.BusyLabel, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            <Button Grid.Column="2" Content="Stop" Padding="10,3" FontSize="12" Click="OnCancelChatClick" />
+                        </Grid>
+                        <ProgressBar IsIndeterminate="True" />
+                    </StackPanel>
+
+                    <!-- Empty Welcome State -->
+                    <StackPanel
+                        Grid.Row="1"
+                        Visibility="{x:Bind Session.EmptyChatVisibility, Mode=OneWay}"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="10"
+                        MaxWidth="580">
+                        <FontIcon Glyph="&#xE99A;" FontSize="34" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Ask about your servers" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock
+                            Text="For example: why is this server slow, or how do I read this log? The answer keeps coming when you open another page."
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+
+                        <Border x:Name="UnconfiguredAiCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed" Margin="0,6,0,0">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Connect an AI provider (API key or local model)" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                <TextBlock Text="OpsDesk does not bundle a cloud key. Provide your own API key (stored encrypted with Windows DPAPI) or point to local Ollama / LM Studio / self-hosted Open WebUI." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                                <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Padding="0,0,0,2">
+                                        <Button Content="Guided AI Setup…" Style="{StaticResource AccentButtonStyle}" Click="OnOpenAiSetupClick" />
+                                        <Button Content="OpenAI" Tag="OpenAI" Click="OnQuickPresetSetupClick" />
+                                        <Button Content="OpenRouter" Tag="OpenRouter" Click="OnQuickPresetSetupClick" />
+                                        <Button Content="Open WebUI" Tag="OpenWebUi" Click="OnQuickPresetSetupClick" />
+                                        <Button Content="OpenCode" Tag="OpenCode" Click="OnQuickPresetSetupClick" />
+                                        <Button Content="Ollama (Local)" Tag="Ollama" Click="OnQuickPresetSetupClick" />
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+
+                        <HyperlinkButton x:Name="ConfiguredSetupLink" Content="Switch AI provider / API key…" HorizontalAlignment="Center" Visibility="Collapsed" Click="OnOpenAiSetupClick" />
+                    </StackPanel>
+
+                    <!-- Messages List -->
+                    <ScrollViewer x:Name="ChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsRepeater ItemsSource="{x:Bind Session.Messages}">
+                            <ItemsRepeater.Layout>
+                                <StackLayout Spacing="12" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AiChatBubbleViewModel">
+                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,10">
+                                        <StackPanel Spacing="6">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind RoleDisplay}" FontWeight="SemiBold" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="{x:Bind TimeDisplay}" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Content="Copy" Padding="8,2" FontSize="12" HorizontalAlignment="Right" Click="OnCopyMessageClick" Tag="{x:Bind}" />
+                                            </Grid>
+                                            <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="13" LineHeight="20" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- Suggested Runnable Commands from Last AI Reply -->
+            <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" Visibility="{x:Bind Session.CommandsVisibility, Mode=OneWay}" Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Suggested Commands (Confirmation Required Before Execution)" FontSize="12" FontWeight="SemiBold" />
+                    <ItemsRepeater ItemsSource="{x:Bind Session.SuggestedCommands}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="6" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Text="{x:Bind}" IsReadOnly="True" FontFamily="Consolas" FontSize="12" />
+                                    <Button Grid.Column="1" Content="Copy" Padding="8,4" FontSize="12" Click="OnCopySuggestedCommandClick" Tag="{x:Bind}" />
+                                    <Button Grid.Column="2" Content="Run on Host" Padding="8,4" FontSize="12" Click="OnRunSuggestedCommandClick" Tag="{x:Bind}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </StackPanel>
+            </Border>
+
+            <!-- Prompt Input (Enter = Send, Shift+Enter = Newline) -->
+            <Grid Grid.Row="4" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="PromptBox"
+                    PlaceholderText="Ask OpsDesk AI… (Press Enter to send, Shift+Enter for a new line)"
+                    AcceptsReturn="True"
+                    TextWrapping="Wrap"
+                    MaxHeight="120"
+                    PreviewKeyDown="OnPromptPreviewKeyDown" />
+                <Button
+                    Grid.Column="1"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Content="Send"
+                    IsEnabled="{x:Bind IsNotBusy(Session.IsBusy), Mode=OneWay}"
+                    VerticalAlignment="Stretch"
+                    MinWidth="92"
+                    Click="OnSendClick" />
+            </Grid>
+        </Grid>
+    </Grid>
+</Page>

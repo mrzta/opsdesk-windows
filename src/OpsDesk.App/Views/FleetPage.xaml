@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.FleetPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpsDesk.App.Views"
+    xmlns:vm="using:OpsDesk.App.ViewModels"
+    xmlns:fleet="using:OpsDesk.Core.Fleet">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <local:PageStack>
+            <StackPanel Spacing="2">
+                <TextBlock Text="Run on hosts" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Run one action across all servers or a group, and schedule it. Hosts are grouped by the Group set on each host." Style="{StaticResource CaptionTextStyle}" />
+            </StackPanel>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Run now" Style="{StaticResource SectionLabelStyle}" />
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="TargetCombo" Header="Hosts" PlaceholderText="Select hosts…" HorizontalAlignment="Stretch" SelectionChanged="OnSelectionChanged" />
+                        <ComboBox x:Name="ActionCombo" Grid.Column="1" Header="Action" PlaceholderText="Select action…" HorizontalAlignment="Stretch" SelectionChanged="OnSelectionChanged" />
+                        <Button x:Name="RunButton" Grid.Column="2" Content="Run" VerticalAlignment="Bottom" Style="{StaticResource AccentButtonStyle}" Click="OnRunClick" MinWidth="90" />
+                    </Grid>
+                    <TextBox x:Name="CustomBox" Header="Command (runs as the SSH user on each host)" PlaceholderText="uptime" Visibility="Collapsed" FontFamily="Consolas" />
+                    <TextBlock x:Name="TargetInfo" Style="{StaticResource CaptionTextStyle}" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}" x:Name="ResultsCard" Visibility="Collapsed">
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="RunTitleText" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center" />
+                        <ProgressRing x:Name="RunRing" Grid.Column="1" Width="18" Height="18" />
+                    </Grid>
+                    <ItemsRepeater x:Name="ResultsRepeater" ItemsSource="{x:Bind Fleet.Results}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="6" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:FleetResultItem">
+                                <Border Style="{StaticResource RowBorderStyle}">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="24" />
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="{x:Bind Glyph, Mode=OneWay}" FontSize="14" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Host}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Summary, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" />
+                                            <ProgressBar IsIndeterminate="True" Visibility="{x:Bind IsRunning, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="3" Content="Output" Padding="10,4" FontSize="12" Tag="{x:Bind}" Click="OnViewOutputClick" IsEnabled="{x:Bind HasOutput, Mode=OneWay}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Schedules" Style="{StaticResource SectionLabelStyle}" />
+                            <TextBlock Text="Scheduled jobs run while OpsDesk is open. A job missed by more than 2 hours is skipped." Style="{StaticResource CaptionTextStyle}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Add schedule" Click="OnAddScheduleClick" VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock x:Name="NoSchedulesText" Text="No schedules yet." Style="{StaticResource CaptionTextStyle}" />
+                    <ItemsRepeater x:Name="SchedulesRepeater">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="6" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="fleet:ScheduledJob">
+                                <Border Style="{StaticResource RowBorderStyle}">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{x:Bind Describe()}" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Enabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Toggled="OnScheduleToggled" />
+                                        <Button Grid.Column="2" Content="Delete" Padding="10,4" FontSize="12" Tag="{x:Bind}" Click="OnDeleteScheduleClick" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </StackPanel>
+            </Border>
+        </local:PageStack>
+    </ScrollViewer>
+</Page>

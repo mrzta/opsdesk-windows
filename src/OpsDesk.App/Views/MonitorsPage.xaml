@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.MonitorsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpsDesk.App.Views"
+    xmlns:vm="using:OpsDesk.App.ViewModels"
+    KeyDown="OnPageKeyDown">
+
+    <Page.Resources>
+        <DataTemplate x:Key="GroupTemplate" x:DataType="local:MonitorGroupRow">
+            <Grid Height="34" Padding="4,10,0,2">
+                <TextBlock Text="{x:Bind Title}" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Bottom" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="MonitorTemplate" x:DataType="vm:MonitorItem">
+            <local:MonitorRowView Item="{x:Bind}" />
+        </DataTemplate>
+        <DataTemplate x:Key="DetailTemplate" x:DataType="local:MonitorDetailRow">
+            <local:MonitorDetailView Item="{x:Bind Item}" />
+        </DataTemplate>
+        <local:MonitorRowSelector
+            x:Key="RowSelector"
+            Group="{StaticResource GroupTemplate}"
+            Monitor="{StaticResource MonitorTemplate}"
+            Detail="{StaticResource DetailTemplate}" />
+    </Page.Resources>
+
+    <Grid x:Name="Root">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <Grid Padding="24,16,24,0" RowSpacing="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Monitors" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="CountsText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="ImportButton" Content="Import from hosts" Click="OnImportClick" ToolTipService.ToolTip="Find web sites and published container ports on your hosts" />
+                    <Button x:Name="AddButton" Content="Add monitor" Style="{StaticResource AccentButtonStyle}" Click="OnAddClick" ToolTipService.ToolTip="Add monitor (Ctrl+N)" />
+                </StackPanel>
+            </Grid>
+
+            <!-- One-time tidy-up banner -->
+            <InfoBar x:Name="MigrationBar" Grid.Row="1" IsOpen="False" Severity="Informational" IsClosable="True" CloseButtonClick="OnMigrationBarClosed" />
+
+            <!-- Summary strip -->
+            <StackPanel Grid.Row="2" Spacing="8">
+                <Grid x:Name="SummaryGrid" ColumnSpacing="12" />
+                <TextBlock x:Name="VantageText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- Toolbar -->
+            <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
+                <StackPanel x:Name="Toolbar" Orientation="Horizontal" Spacing="8" />
+            </ScrollViewer>
+
+            <!-- Column header -->
+            <Grid x:Name="ColumnHeader" Grid.Row="4" Padding="12,0,12,0" />
+
+            <Grid Grid.Row="5">
+                <ListView
+                    x:Name="MonitorList"
+                    SelectionMode="Single"
+                    IsItemClickEnabled="True"
+                    ItemClick="OnRowClick"
+                    ItemTemplateSelector="{StaticResource RowSelector}"
+                    Padding="0,0,0,24"
+                    AutomationProperties.Name="Monitors">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="12,0,12,0" />
+                            <Setter Property="MinHeight" Value="0" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                </ListView>
+                <ScrollViewer x:Name="EmptyHost" Visibility="Collapsed" />
+            </Grid>
+        </Grid>
+
+        <!-- Add/Edit side panel -->
+        <Border
+            x:Name="EditorPanel"
+            Grid.Column="1"
+            Width="420"
+            Visibility="Collapsed"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="1,0,0,0"
+            Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <ScrollViewer Padding="20,16,20,24">
+                <StackPanel x:Name="EditorHost" Spacing="12" />
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</Page>

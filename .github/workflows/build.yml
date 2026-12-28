@@ -1,0 +1,162 @@
+name: Build
+
+# Every push to any branch builds and tests the app, its setup program and the unsigned x64 + ARM64 Store upload, then publishes them as a GitHub release.
+# A failed build or test publishes nothing. A manual run only builds. scripts/Get-BuildVersion.ps1 sets the version.
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The runner has rustup; rust-toolchain.toml picks the version.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - name: Rust tests
+        run: cargo test --locked --manifest-path rust/opsdesk-core/Cargo.toml
+
+      - name: Restore
+        run: dotnet restore OpsDesk.slnx --locked-mode
+
+      - name: Build
+        run: dotnet build OpsDesk.slnx -c Release --no-restore
+
+      - name: Core tests
+        run: dotnet test --project tests/OpsDesk.Core.Tests/OpsDesk.Core.Tests.csproj -c Release --no-build
+
+      - name: Publish OpsDesk.exe
+        run: |
+          $version = ./scripts/Get-BuildVersion.ps1 -RunNumber $env:GITHUB_RUN_NUMBER
+          dotnet publish src/OpsDesk.App/OpsDesk.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:Version=$version -o artifacts/win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path artifacts/win-x64/OpsDesk.exe)) { throw 'OpsDesk.exe was not published.' }
+
+      # The exe must work alone: copied to an empty folder, it has to open its window and keep running.
+      - name: Start OpsDesk.exe
+        run: |
+          $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'smoke')
+          Copy-Item artifacts/win-x64/OpsDesk.exe $dir
+          $app = Start-Process (Join-Path $dir 'OpsDesk.exe') -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          do { Start-Sleep 2; $app.Refresh() } until ($app.HasExited -or $app.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
+          if (-not $app.HasExited) { Start-Sleep 15; $app.Refresh() }
+          $log = Get-ChildItem "$env:LOCALAPPDATA/OpsDesk/logs/*.log" -ErrorAction SilentlyContinue | Get-Content
+          $log | Select-Object -Last 40
+          if ($app.HasExited) { throw "OpsDesk.exe exited with code $($app.ExitCode)." }
+          if ($app.MainWindowHandle -eq 0 -or -not $app.Responding) { throw 'OpsDesk.exe did not open a responding window.' }
+          Write-Host "Window '$($app.MainWindowTitle)' is open and responding."
+          Stop-Process -Id $app.Id
+          if ($log -match '\bERROR\b|DllNotFoundException|EntryPointNotFoundException') { throw 'OpsDesk.exe logged errors at startup.' }
+
+      - name: Build the setup program
+        run: |
+          $version = ./scripts/Get-BuildVersion.ps1 -RunNumber $env:GITHUB_RUN_NUMBER
+          ./scripts/Build-Installer.ps1 -Version $version -SourceDir artifacts/win-x64 -OutputDir artifacts/files -InstallTool
+          Copy-Item artifacts/win-x64/OpsDesk.exe "artifacts/files/OpsDesk-v$version-win-x64.exe"
+
+      # An update from inside the app runs the setup program silently.
+      - name: Install and start OpsDesk
+        run: |
+          $setup = Get-Item artifacts/files/*-setup.exe
+          $install = Start-Process $setup '/SILENT', '/CURRENTUSER' -PassThru
+          $null = $install.Handle # without this the exit code is lost
+          if (-not $install.WaitForExit(120000)) { throw 'The setup program did not finish.' }
+          if ($install.ExitCode -ne 0) { throw "The setup program ended with exit code $($install.ExitCode)." }
+          $exe = "$env:LOCALAPPDATA/Programs/OpsDesk/OpsDesk.exe"
+          if (-not (Test-Path $exe)) { throw 'OpsDesk was not installed.' }
+          $deadline = (Get-Date).AddSeconds(90)
+          do { Start-Sleep 2; $app = Get-Process OpsDesk -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 } until ($app -or (Get-Date) -gt $deadline)
+          if (-not $app) { throw 'OpsDesk did not start after a silent setup.' }
+          Stop-Process -Id $app.Id
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OpsDesk-win-x64
+          path: artifacts/files
+          if-no-files-found: error
+          retention-days: 14
+
+  # Partner Center signs the package.
+  store-package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      # Also checks identity, version, architectures and that the Rust DLL needs no C++ runtime.
+      - name: Build Store package
+        run: ./scripts/Build-StorePackage.ps1 -Version (./scripts/Get-BuildVersion.ps1 -RunNumber $env:GITHUB_RUN_NUMBER)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OpsDesk-store-x64-arm64
+          path: artifacts/store/*.msixupload
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: [windows-x64, store-package]
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Full history and tags: the notes list the commits since the previous release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $version = ./scripts/Get-BuildVersion.ps1 -RunNumber $env:GITHUB_RUN_NUMBER
+          $assets = Join-Path $env:RUNNER_TEMP 'release'
+          gh run download $env:GITHUB_RUN_ID --dir $assets --name OpsDesk-win-x64 --name OpsDesk-store-x64-arm64
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the build output.' }
+          $files = New-Item -ItemType Directory (Join-Path $assets 'files')
+          Move-Item (Join-Path $assets 'OpsDesk-win-x64/*.exe') $files
+          Move-Item (Join-Path $assets 'OpsDesk-store-x64-arm64/*.msixupload') $files
+          ./scripts/Publish-GitHubRelease.ps1 -Version $version -Assets $files -Branch $env:GITHUB_REF_NAME

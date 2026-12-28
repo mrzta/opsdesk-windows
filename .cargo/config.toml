@@ -1,0 +1,3 @@
+# Build the C++ runtime into opsdesk_core.dll. A clean Windows has no vcruntime140.dll and the packages do not ship it.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

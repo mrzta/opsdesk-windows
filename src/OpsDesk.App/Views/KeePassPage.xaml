@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="OpsDesk.App.Views.KeePassPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpsDesk.App.Views">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <local:PageStack>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="KeePass" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock Text="Manage your .kdbx vault. Hosts and SFTP profiles can pull any entry's password or key passphrase." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border Grid.Column="1" x:Name="StatusChip" CornerRadius="4" Padding="10,4" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusChipText" FontSize="12" FontWeight="SemiBold" />
+                </Border>
+            </Grid>
+
+            <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
+
+            <InfoBar x:Name="EnvWarningBar" IsOpen="False" IsClosable="True" />
+
+            <Border x:Name="VaultBar" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed" Padding="14,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="VaultTitleText" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="VaultSubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="CliHintText" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button x:Name="RefreshBtn" Content="Refresh" Click="OnLoadClick" />
+                        <Button x:Name="LockBtn" Content="Lock" Click="OnLockClick" />
+                        <Button x:Name="ToggleSettingsBtn" Content="Settings" Click="OnToggleSettingsClick" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border x:Name="QuickUnlockCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Unlock vault" Style="{StaticResource SectionLabelStyle}" />
+                    <TextBlock x:Name="QuickUnlockHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                               Text="Enter your master password to load entries (or leave blank when using a key file only)." />
+                    <PasswordBox x:Name="QuickMasterBox" Header="Master password" PasswordRevealMode="Peek" KeyDown="OnQuickMasterKeyDown" />
+                    <CheckBox x:Name="QuickRememberCheck" Content="Remember securely with Windows DPAPI so OpsDesk never asks again" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="QuickUnlockBtn" Content="Unlock vault" Style="{StaticResource AccentButtonStyle}" Click="OnQuickUnlockClick" />
+                        <Button Content="Database settings…" Click="OnToggleSettingsClick" />
+                    </StackPanel>
+                    <TextBlock x:Name="QuickUnlockError" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <Expander x:Name="SettingsExpander"
+                      Header="Database &amp; master password settings"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Stretch"
+                      IsExpanded="True">
+                <StackPanel Spacing="10" Padding="4,6,4,4">
+                    <TextBlock Text="Database" Style="{StaticResource SectionLabelStyle}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="DbBox" Header="Database (.kdbx)" PlaceholderText="Choose a database, or paste its path" />
+                        <Button Grid.Column="1" Content="Copy into OpsDesk…" VerticalAlignment="Bottom" Style="{StaticResource AccentButtonStyle}" Click="OnUploadClick" ToolTipService.ToolTip="Copy a .kdbx into OpsDesk's own storage" />
+                        <Button Grid.Column="2" Content="Use where it is…" VerticalAlignment="Bottom" Click="OnLinkClick" ToolTipService.ToolTip="Use a .kdbx where it is (e.g. a synced folder)" />
+                    </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="KeyBox" Header="Key file (optional)" PlaceholderText="None" />
+                        <Button Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom" Click="OnKeyBrowseClick" />
+                        <Button Grid.Column="2" Content="Clear" VerticalAlignment="Bottom" Click="OnKeyClearClick" />
+                    </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="CliBox" Header="keepassxc-cli path (blank = auto-detect)" />
+                        <Button Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom" Click="OnCliBrowseClick" />
+                    </Grid>
+
+                    <TextBlock Text="Default password" Style="{StaticResource SectionLabelStyle}" Margin="0,4,0,0" />
+                    <PasswordBox x:Name="MasterBox" Header="Master password (optional if using a key file only)" PasswordRevealMode="Peek" KeyDown="OnSettingsMasterKeyDown" />
+                    <CheckBox x:Name="DefaultCheck" Content="Use as default: remember it securely (encrypted with Windows DPAPI) so OpsDesk never asks again" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Save &amp; unlock" Style="{StaticResource AccentButtonStyle}" Click="OnSaveClick" />
+                        <Button Content="Save paths only" Click="OnSaveOnlyClick" />
+                        <Button Content="Lock" Click="OnLockClick" />
+                        <Button Content="Forget default password" Click="OnForgetClick" />
+                    </StackPanel>
+                    <TextBlock x:Name="Message" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Expander>
+
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="Entries" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="EntriesCountText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+                <CheckBox Grid.Column="1" x:Name="RecycleCheck" Content="Show Recycle Bin" Visibility="Collapsed"
+                          Checked="OnRecycleToggleChanged" Unchecked="OnRecycleToggleChanged" />
+            </Grid>
+
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="FilterBox" PlaceholderText="Search title, group, username, URL, or attachment…" TextChanged="OnFilterChanged" />
+                <ComboBox Grid.Column="1" x:Name="GroupCombo" Width="165" SelectionChanged="OnGroupOrTypeChanged" />
+                <ComboBox Grid.Column="2" x:Name="TypeCombo" Width="150" SelectionChanged="OnGroupOrTypeChanged" />
+            </Grid>
+
+            <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
+            <InfoBar x:Name="EntriesStatusBar" IsOpen="False" IsClosable="True" />
+            <StackPanel x:Name="EntriesPanel" Spacing="6" />
+        </local:PageStack>
+    </ScrollViewer>
+</Page>
