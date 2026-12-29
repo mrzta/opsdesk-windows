@@ -47,6 +47,11 @@
 
             <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" />
             <InfoBar x:Name="StatusBar" IsOpen="False" Visibility="{x:Bind StatusBar.IsOpen, Mode=OneWay}" IsClosable="True" />
+            <InfoBar x:Name="ScriptBar" IsOpen="False" Visibility="{x:Bind ScriptBar.IsOpen, Mode=OneWay}" IsClosable="False" Severity="Error">
+                <InfoBar.ActionButton>
+                    <Button Content="Update now…" Click="OnUpdateScriptsClick" />
+                </InfoBar.ActionButton>
+            </InfoBar>
             <InfoBar x:Name="LegacyBar" IsOpen="False" Visibility="{x:Bind LegacyBar.IsOpen, Mode=OneWay}" IsClosable="True" Severity="Warning" />
 
             <StackPanel x:Name="Body" Spacing="16">

@@ -30,12 +30,13 @@ pub fn start(title: &str, unit: &str) -> Value {
 
 pub fn install_fail2ban() -> Value {
     let body = install("fail2ban")
-        + r"$SUDO mkdir -p /etc/fail2ban/jail.d
-printf '[sshd]\nenabled = true\nmaxretry = 5\nfindtime = 10m\nbantime = 1h\nbackend = systemd\n' | $SUDO tee /etc/fail2ban/jail.d/opsdesk-sshd.local >/dev/null
+        + r#"$SUDO mkdir -p /etc/fail2ban/jail.d
+ports=$($SUDO /usr/sbin/sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | paste -sd, -)
+printf '[sshd]\nenabled = true\nport = %s\nmaxretry = 5\nfindtime = 10m\nbantime = 1h\nbackend = systemd\n' "${ports:-ssh}" | $SUDO tee /etc/fail2ban/jail.d/opsdesk-sshd.local >/dev/null
 $SUDO systemctl enable --now fail2ban
 $SUDO systemctl restart fail2ban
 sleep 2
-$SUDO fail2ban-client status";
+$SUDO fail2ban-client status"#;
     fix("Install fail2ban", "Installs fail2ban for SSH: 5 failures in 10 minutes ban an address for 1 hour.", &body, false)
 }
 

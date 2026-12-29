@@ -219,7 +219,9 @@ internal static class RustCore
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_render_all", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint TerminalRenderAllNative(TerminalHandle handle);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_spans", CallingConvention = CallingConvention.Cdecl)]
-    private static extern nint TerminalSpansNative(TerminalHandle handle, int show);
+    private static extern nint TerminalSpansNative(TerminalHandle handle, int back, int show);
+    [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_history", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int TerminalHistoryNative(TerminalHandle handle);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_search", CallingConvention = CallingConvention.Cdecl)]
     private static extern nint TerminalSearchNative(TerminalHandle handle, nint query);
     [DllImport(LibraryName, EntryPoint = "opsdesk_terminal_lines", CallingConvention = CallingConvention.Cdecl)]
@@ -1035,7 +1037,8 @@ internal static class RustCore
     public static void TerminalClear(TerminalHandle handle) { if (!handle.IsInvalid) TerminalClearNative(handle); }
     public static string TerminalRenderVisible(TerminalHandle handle) => ReadNative(TerminalRenderVisibleNative(handle));
     public static string TerminalRenderAll(TerminalHandle handle) => ReadNative(TerminalRenderAllNative(handle));
-    public static string TerminalSpans(TerminalHandle handle, bool show) => ReadNative(TerminalSpansNative(handle, show ? 1 : 0));
+    public static string TerminalSpans(TerminalHandle handle, int back, bool show) => ReadNative(TerminalSpansNative(handle, back, show ? 1 : 0));
+    public static int TerminalHistory(TerminalHandle handle) => handle.IsInvalid ? 0 : TerminalHistoryNative(handle);
     public static string TerminalSearch(TerminalHandle handle, string query)
     {
         nint ptr = Utf8(query);

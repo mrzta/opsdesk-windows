@@ -12,7 +12,8 @@ public sealed class HostContainers
     public DiskUsageScan Disk { get; set; } = DiskUsageScan.Empty;
     public ContainerTracker Tracker { get; } = new();
     public IReadOnlyList<ContainerIssue> Issues { get; set; } = [];
-    public Dictionary<string, UpdateStatus> Updates { get; } = new(StringComparer.Ordinal);
+    /// <summary>Written by the update check in the background while the page reads it.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, UpdateStatus> Updates { get; } = new(StringComparer.Ordinal);
     public DateTimeOffset? UpdatesCheckedAt { get; set; }
     public bool Loaded { get; set; }
     public string? DemoLabel { get; set; }

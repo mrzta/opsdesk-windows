@@ -72,6 +72,6 @@ public static class BackupTreeFormatter
 public static class BackupSnapshotParser
 {
     public static IReadOnlyList<BackupSnapshot> Parse(BackupEngine engine, string? output) => engine == BackupEngine.Restic
-        ? BackupParser.ParseSnapshots(output).Select(s => new BackupSnapshot(s.Id, s.Time, s.Host, s.Tags)).ToList()
+        ? BackupParser.ParseSnapshots(output).Select(s => new BackupSnapshot(s.Id, s.Time, s.Host, s.Tags, Paths: s.Paths)).ToList()
         : BackupCore.Get("archives", new() { ["output"] = output }, BackupCoreJson.Default.IReadOnlyListBackupSnapshot);
 }

@@ -24,7 +24,11 @@ No OpsDesk account, no analytics, no telemetry, no ads. Data stays on your PC un
 
 **Keywords:** ssh, linux, docker, kubernetes, devops, sysadmin, server, monitoring, backup, restic, proxmox, homelab
 
-**What's new (2.2.11):**
+**What's new (2.2.12):**
+- Backups: scripts from earlier versions could delete backups. Open Backups and choose Update now for the sets it names
+- Restores, database dumps and interrupted backups are more reliable
+- The terminal uses the whole page, scrolls back and finds text
+- A command is never sent twice when the connection drops
 - Questions before a change are one short sentence; the script is one click away
 - Actions that change nothing, like previewing a backup, start right away
 - Backups, databases and security have clearer pages. Open each installed backup set once with Edit and Save, so its server gets the new scripts

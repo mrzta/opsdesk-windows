@@ -74,6 +74,7 @@ public static class BackupDebug
 
         var set = new BackupSet
         {
+            ScriptRevision = BackupSetCommands.ScriptRevision,
             Id = Guid.Parse("00000000-0000-0000-0000-0000000000b1"),
             Name = "nightly",
             HostId = hostId,

@@ -122,6 +122,9 @@ public sealed partial class MainViewModel : ObservableObject
         _connectors = connectors;
     }
 
+    /// <summary>False until the saved servers are known: before that, an empty list says nothing.</summary>
+    public bool HostsLoaded { get; private set; }
+
     public async Task InitializeAsync(DispatcherQueue dispatcher)
     {
         if (_initialized) return;
@@ -155,6 +158,7 @@ public sealed partial class MainViewModel : ObservableObject
                 AllHosts.Clear();
                 foreach (HostConfig config in saved)
                     AllHosts.Add(Track(new HostCardViewModel(config)));
+                HostsLoaded = true;
 
                 ApplyFilter();
                 RaiseSummaryChanged();

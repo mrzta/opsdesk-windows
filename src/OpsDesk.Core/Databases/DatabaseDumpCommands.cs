@@ -146,6 +146,9 @@ public static class DatabaseDumpCommands
     private static DatabaseDumpResult Failure(DatabaseDumpFormat format) =>
         new(false, format, Error: "No valid database dump marker was found.");
 
+    /// <summary>Empty means the database that the container itself names. A server on the host has no such default.</summary>
     private static string DatabaseName(DatabaseTarget target) =>
-        DbProbe.ValidateDbName(target.Database ?? target.Name, "Database name");
+        !string.IsNullOrWhiteSpace(target.Database) ? DbProbe.ValidateDbName(target.Database, "Database name")
+        : target.Source == DatabaseSourceKind.Container ? ""
+        : throw new ArgumentException("This server runs on the host itself, so OpsDesk does not know which database you mean. Add it under “Add target” with its database name.", nameof(target));
 }

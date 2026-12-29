@@ -4,6 +4,7 @@ using OpsDesk.App.ViewModels;
 using OpsDesk.Core.Abstractions;
 using OpsDesk.Core.Activity;
 using OpsDesk.Core.Connectors;
+using OpsDesk.Core.Models;
 using OpsDesk.Core.Security;
 using static OpsDesk.App.Views.RowKit;
 
@@ -46,6 +47,13 @@ public sealed partial class SecurityPage
 
     private async Task ApplyFixAsync(HostCardViewModel host, Remediation fix)
     {
+        // The script checks that the user has a key. OpsDesk itself can still be the one that needs the password.
+        if (host.Config.AuthMethod == HostAuthMethod.Password && SecurityActions.TurnsOffPasswords(fix.Script, host.Config.Username))
+        {
+            ShowStatus($"OpsDesk signs in to {host.Name} with a password",
+                "After this change it could not connect any more. Edit the host and let it sign in with an SSH key first, then try again.", InfoBarSeverity.Warning);
+            return;
+        }
         if (!await ConfirmAsync($"{fix.Title} on {host.Name}?", fix.Description, fix.Script, "Run", fix.Risky, fix.Risky ? host.Name : null) || IsDemo()) return;
         Log(host, "Security fix started: " + fix.Title);
         await new StreamViewerDialog($"{fix.Title} on {host.Name}", host, RemoteActionCommands.Elevate(fix.Script, host.Config.ElevationMode), isJob: true) { XamlRoot = XamlRoot }.ShowAsync();

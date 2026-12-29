@@ -46,6 +46,11 @@ public sealed class JsonHostStore : IHostStore
                 OpsDeskJsonContext.Default.ListHostConfig);
             return items ?? [];
         }
+        catch (JsonException)
+        {
+            DataVault.KeepBeforeOverwriting(StoragePath);
+            throw;
+        }
         finally
         {
             _ioLock.Release();

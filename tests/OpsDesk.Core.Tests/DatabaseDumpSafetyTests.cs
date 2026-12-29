@@ -136,6 +136,56 @@ public class DatabaseDumpSafetyTests
     }
 
     [Fact]
+    public void Build_UsesTheContainersOwnDatabase()
+    {
+        DatabaseTarget container = Target(DbKind.Postgres, DatabaseSourceKind.Container, DatabaseRuntime.Docker) with { Name = "nextcloud-db-1", Database = null };
+        string script = DatabaseDumpCommands.Build(container, DatabaseDumpFormat.PostgresCustom, Root + "/a.dump");
+        Assert.Contains("POSTGRES_DB", script);
+        Assert.DoesNotContain("pg_dump -Fc 'nextcloud", script.Replace("'\\''", "'"));
+        var host = Assert.Throws<ArgumentException>(() => DatabaseDumpCommands.Build(Target(DbKind.Postgres) with { Database = "" }, DatabaseDumpFormat.PostgresCustom, Root + "/a.dump"));
+        Assert.Contains("database name", host.Message);
+    }
+
+    /// <summary>The probes run in real shells here, with a client that answers like the real one when it refuses.</summary>
+    [Theory]
+    [InlineData(DbKind.MariaDb, "mariadb", "ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: NO)", "permission-denied")]
+    [InlineData(DbKind.MariaDb, "mariadb", "ERROR 2002 (HY000): Can't connect to local server through socket", "unreachable")]
+    [InlineData(DbKind.Postgres, "psql", "psql: error: connection to server at \"localhost\" (127.0.0.1), port 5432 failed: Connection refused", "unreachable")]
+    [InlineData(DbKind.Postgres, "psql", "psql: error: connection to server on socket failed: FATAL:  role \"root\" does not exist", "permission-denied")]
+    public void Probes_RecogniseWhatTheClientSays(DbKind kind, string client, string answer, string status)
+    {
+        if (FindBash() is not { } bash) return;
+        DatabaseTarget target = Target(kind) with { Database = null };
+        string script = kind == DbKind.MariaDb ? MariaDbProbe.Command(target) : PostgresProbe.Command(target);
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".sh");
+        try
+        {
+            File.WriteAllText(path, $"{client}(){{ printf '%s\\n' {DatabaseText.Q(answer)} >&2; return 1; }}\nexport -f {client}\n{script}", new UTF8Encoding(false));
+            Assert.Contains("status=" + status, Run(bash, path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Probes_SignInAsTheContainerDoes()
+    {
+        DatabaseTarget postgres = Target(DbKind.Postgres, DatabaseSourceKind.Container, DatabaseRuntime.Docker) with { Database = null };
+        Assert.Contains("POSTGRES_USER", PostgresProbe.Command(postgres));
+        Assert.Contains("MYSQL_ROOT_PASSWORD", MariaDbProbe.Command(postgres with { Kind = DbKind.MariaDb }));
+        Assert.Contains("REDIS_PASSWORD", RedisProbe.Command(postgres with { Kind = DbKind.Redis }));
+        Assert.Contains("MONGO_INITDB_ROOT_USERNAME", MongoProbe.Command(postgres with { Kind = DbKind.Mongo }));
+        Assert.DoesNotContain("POSTGRES_USER", PostgresProbe.Command(Target(DbKind.Postgres)));
+    }
+
+    private static string Run(string bash, string path)
+    {
+        using Process process = Process.Start(new ProcessStartInfo(bash, path.Replace('\\', '/')) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return output;
+    }
+
+    [Fact]
     public void Build_SqliteRejectsSameSourceAndDestination()
     {
         string source = Root + "/example.sqlite";

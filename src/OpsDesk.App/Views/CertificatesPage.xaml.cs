@@ -158,7 +158,11 @@ public sealed partial class CertificatesPage : Page
             }));
 
             if (gen != _gen) return;
-            foreach (KeyValuePair<Guid, CertInfo> kv in fresh) _results[kv.Key] = kv.Value;
+            foreach (KeyValuePair<Guid, CertInfo> kv in fresh)
+            {
+                _results[kv.Key] = kv.Value;
+                if (_settings.Targets.FirstOrDefault(t => t.Id == kv.Key) is { } seen) App.CertWatch.Report(seen, kv.Value, _settings.WarnDays);
+            }
             RenderCerts();
 
             int bad = _results.Values.Count(r => r.State(_settings.WarnDays) != CertState.Ok);
@@ -236,6 +240,7 @@ public sealed partial class CertificatesPage : Page
     private async Task RecheckAsync(CertTarget t)
     {
         _results[t.Id] = await CertProbe.ProbeAsync(t.Host, t.Port);
+        App.CertWatch.Report(t, _results[t.Id], _settings.WarnDays);
         RenderCerts();
     }
 
@@ -285,7 +290,7 @@ public sealed partial class CertificatesPage : Page
         ToolTipService.SetToolTip(monitor, "Add an uptime monitor for this site (its certificate stays watched here)");
         monitor.Click += (_, _) => AddMonitor(t);
         var remove = new Button { Content = "Remove" };
-        remove.Click += (_, _) => { _settings.Targets.Remove(t); _results.Remove(t.Id); _store.Save(_settings); RenderCerts(); };
+        remove.Click += (_, _) => { _settings.Targets.Remove(t); _results.Remove(t.Id); App.CertWatch.Forget(t.Id); _store.Save(_settings); RenderCerts(); };
         actions.Children.Add(recheck);
         actions.Children.Add(monitor);
         actions.Children.Add(remove);

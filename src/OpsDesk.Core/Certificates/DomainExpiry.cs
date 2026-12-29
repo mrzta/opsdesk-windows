@@ -946,6 +946,19 @@ public sealed class DomainExpiryStore
         return new DomainExpirySettings();
     }
 
+    private static readonly Lock Gate = new();
+
+    /// <summary>Changes what is stored now. A check takes a while, and what was added meanwhile must not be lost.</summary>
+    public void Update(Action<DomainExpirySettings> change)
+    {
+        lock (Gate)
+        {
+            DomainExpirySettings latest = Load();
+            change(latest);
+            Save(latest);
+        }
+    }
+
     public void Save(DomainExpirySettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

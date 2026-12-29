@@ -91,9 +91,10 @@ public sealed class DdnsMonitorService : IDisposable
                 }
             }));
 
+            HashSet<Guid> watched = _store.Load().Watches.Select(w => w.Id).ToHashSet();
+            transitions.RemoveAll(t => !watched.Contains(t.Watch.Id));
             foreach ((DdnsWatch watch, DdnsEvaluation evaluation) in transitions)
             {
-                settings.States[watch.Id] = evaluation.State;
                 if (evaluation.Transition == DdnsAlertTransition.None) continue;
                 bool fired = evaluation.Transition == DdnsAlertTransition.Fired;
                 App.Alerts.Publish(new AlertEvent(
@@ -109,7 +110,11 @@ public sealed class DdnsMonitorService : IDisposable
                 if (fired) AppLog.Warn("Certificates", LogEvents.AlertFired, evaluation.Message);
             }
 
-            _store.Save(settings);
+            _store.Update(latest =>
+            {
+                foreach (Guid removed in latest.States.Keys.Where(id => !watched.Contains(id)).ToList()) latest.States.Remove(removed);
+                foreach ((DdnsWatch watch, DdnsEvaluation evaluation) in transitions) latest.States[watch.Id] = evaluation.State;
+            });
         }
         catch (Exception ex)
         {

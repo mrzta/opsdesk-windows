@@ -28,7 +28,7 @@ public enum DbKind
 /// </remarks>
 public static class DbProbe
 {
-    private static readonly Regex DbNameRx = new("^[A-Za-z0-9_]+\\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex DbNameRx = new("^[A-Za-z0-9_][A-Za-z0-9_.-]*\\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly string Detect = Lf("""
         command -v psql >/dev/null 2>&1 && echo "@@DBKIND|postgres|client|psql" || true
@@ -50,7 +50,7 @@ public static class DbProbe
     {
         string name = (value ?? "").Trim();
         if (name.Length == 0 || name.Length > 63 || !DbNameRx.IsMatch(name))
-            throw new ArgumentException($"{label} must match ^[A-Za-z0-9_]+$ (1-63 chars).", nameof(value));
+            throw new ArgumentException($"{label} may have letters, digits, dots, dashes and underscores (1-63 characters).", nameof(value));
         return name;
     }
 

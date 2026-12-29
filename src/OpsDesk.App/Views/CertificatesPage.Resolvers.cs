@@ -572,10 +572,12 @@ public sealed partial class CertificatesPage
                 }
             }));
             if (!IsCurrentDnsRequest(generation, _ddnsGen, ct)) return;
-            foreach (DdnsWatch watch in settings.Watches)
-                if (_ddnsResults.TryGetValue(watch.Id, out DdnsEvaluation? evaluation))
-                    settings.States[watch.Id] = evaluation.State;
-            _ddnsStore.Save(settings);
+            _ddnsStore.Update(latest =>
+            {
+                foreach (DdnsWatch watch in latest.Watches)
+                    if (_ddnsResults.TryGetValue(watch.Id, out DdnsEvaluation? evaluation))
+                        latest.States[watch.Id] = evaluation.State;
+            });
             await RenderDdnsAsync();
             int mismatches = _ddnsResults.Values.Count(e => e.Health == DdnsHealth.Mismatch);
             SetStatus("DDNS", mismatches == 0 ? "DDNS checks completed." : $"{mismatches} hostname(s) do not match the WAN address.",

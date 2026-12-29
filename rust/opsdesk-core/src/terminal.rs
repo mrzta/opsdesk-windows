@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::os::raw::{c_char, c_int};
 use std::ptr;
 use std::sync::LazyLock;
@@ -31,6 +32,9 @@ impl Cell {
             inverse: false,
         }
     }
+    fn is_empty(&self) -> bool {
+        self.ch == ' ' && self.bg == DEFAULT_COLOR && !self.inverse
+    }
     fn blank(fg: u32, bg: u32) -> Self {
         Self {
             ch: ' ',
@@ -54,12 +58,15 @@ enum State {
     DcsEscape,
 }
 
+/// Lines that scrolled off the top and can be scrolled back to.
+const HISTORY: usize = 5000;
+
 pub struct TerminalBuffer {
     cols: usize,
     rows: usize,
     screen: Vec<Vec<Cell>>,
     saved: Option<Vec<Vec<Cell>>>,
-    scrollback: Vec<Vec<Cell>>,
+    scrollback: VecDeque<Vec<Cell>>,
     row: usize,
     col: usize,
     wrap: bool,
@@ -99,7 +106,7 @@ impl TerminalBuffer {
             rows,
             screen: vec![vec![Cell::empty(); cols]; rows],
             saved: None,
-            scrollback: Vec::new(),
+            scrollback: VecDeque::new(),
             row: 0,
             col: 0,
             wrap: false,
@@ -143,29 +150,60 @@ impl TerminalBuffer {
         if cols == self.cols && rows == self.rows {
             return;
         }
-        let mut next = vec![vec![Cell::empty(); cols]; rows];
-        let copy_rows = self.rows.min(rows);
-        let copy_cols = self.cols.min(cols);
-        let offset = if self.rows > rows {
-            (self.rows - rows).min(self.row.saturating_sub(rows.saturating_sub(1)))
-        } else {
-            0
-        };
-        for r in 0..copy_rows {
-            for c in 0..copy_cols {
-                if offset + r < self.rows {
-                    next[r][c] = self.screen[offset + r][c];
-                }
+        // The screen of the shell waits in `saved` while a full-screen program runs. It has the history, the other one has none.
+        if self.alt {
+            for row in &mut self.screen {
+                row.resize(cols, Cell::empty());
             }
+            self.screen.resize(rows, vec![Cell::empty(); cols]);
+            self.row = self.row.min(rows - 1);
+            if let Some(saved) = self.saved.take() {
+                let (saved, row) = self.refit(saved, self.alt_row, cols, rows);
+                self.saved = Some(saved);
+                self.alt_row = row;
+                self.alt_col = self.alt_col.min(cols - 1);
+            }
+        } else {
+            let screen = std::mem::take(&mut self.screen);
+            (self.screen, self.row) = self.refit(screen, self.row, cols, rows);
         }
-        self.screen = next;
         self.cols = cols;
         self.rows = rows;
-        self.row = self.row.saturating_sub(offset).min(rows - 1);
         self.col = self.col.min(cols - 1);
         self.scroll_top = 0;
         self.scroll_bottom = rows - 1;
         self.wrap = false;
+    }
+
+    /// A screen in another size, and where its cursor line went. Lines that do not fit go to the history, and come back from
+    /// there when there is room again.
+    fn refit(&mut self, mut screen: Vec<Vec<Cell>>, mut row: usize, cols: usize, rows: usize) -> (Vec<Vec<Cell>>, usize) {
+        // Empty lines below the cursor go first.
+        while screen.len() > rows && screen.len() > row + 1 && screen.last().is_some_and(|line| line.iter().all(Cell::is_empty)) {
+            screen.pop();
+        }
+        while screen.len() > rows {
+            let line = screen.remove(0);
+            self.remember(line);
+            row = row.saturating_sub(1);
+        }
+        while screen.len() < rows {
+            let Some(line) = self.scrollback.pop_back() else { break };
+            screen.insert(0, line);
+            row += 1;
+        }
+        screen.resize(rows, Vec::new());
+        for line in &mut screen {
+            line.resize(cols, Cell::empty());
+        }
+        (screen, row.min(rows - 1))
+    }
+
+    fn remember(&mut self, line: Vec<Cell>) {
+        if self.scrollback.len() == HISTORY {
+            self.scrollback.pop_front();
+        }
+        self.scrollback.push_back(line);
     }
 
     pub fn clear(&mut self) {
@@ -704,10 +742,7 @@ impl TerminalBuffer {
         if record {
             for r in 0..count {
                 if top + r < self.rows {
-                    self.scrollback.push(self.screen[top + r].clone());
-                    if self.scrollback.len() > 2000 {
-                        self.scrollback.remove(0);
-                    }
+                    self.remember(self.screen[top + r].clone());
                 }
             }
         }
@@ -824,17 +859,26 @@ impl TerminalBuffer {
         render_rows(&rows)
     }
 
-    pub fn spans(&self, show_cursor: bool) -> String {
+    /// How many lines there are above the screen. A full-screen program has none.
+    pub fn history(&self) -> usize {
+        if self.alt { 0 } else { self.scrollback.len() }
+    }
+
+    /// The rows to draw when the view is `back` lines above the end.
+    pub fn spans(&self, back: usize, show_cursor: bool) -> String {
+        let back = back.min(self.history());
         let mut out = String::from("[");
         for r in 0..self.rows {
             if r > 0 {
                 out.push(',');
             }
+            let line = if r < back { &self.scrollback[self.scrollback.len() - back + r] } else { &self.screen[r - back] };
             // The cursor inverts its cell, also past the last character: that is where it sits at a prompt.
             let at = |c: usize| {
-                let mut cell = self.screen[r][c];
+                // History keeps the width it had.
+                let mut cell = line.get(c).copied().unwrap_or(Cell::empty());
                 let cursor = if self.wrap { self.cols - 1 } else { self.col };
-                if show_cursor && self.cursor_visible && r == self.row && c == cursor {
+                if show_cursor && self.cursor_visible && r == self.row + back && c == cursor {
                     cell.inverse = !cell.inverse;
                 }
                 cell
@@ -1133,11 +1177,15 @@ pub extern "C" fn opsdesk_terminal_render_all(handle: *mut TerminalBuffer) -> *m
     return_text(&unsafe { &*handle }.all())
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn opsdesk_terminal_spans(handle: *mut TerminalBuffer, show: c_int) -> *mut c_char {
+pub extern "C" fn opsdesk_terminal_spans(handle: *mut TerminalBuffer, back: c_int, show: c_int) -> *mut c_char {
     if handle.is_null() {
         return ptr::null_mut();
     }
-    return_text(&unsafe { &*handle }.spans(show != 0))
+    return_text(&unsafe { &*handle }.spans(back.max(0) as usize, show != 0))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn opsdesk_terminal_history(handle: *mut TerminalBuffer) -> c_int {
+    if handle.is_null() { 0 } else { unsafe { &*handle }.history() as c_int }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn opsdesk_terminal_bool(handle: *mut TerminalBuffer, mode: c_int) -> c_int {
@@ -1355,11 +1403,64 @@ mod tests {
         let mut terminal = TerminalBuffer::new(20, 5);
         terminal.feed("main");
         terminal.feed("\x1b[38:2::1:2:3mX");
-        assert!(terminal.spans(false).contains("\"fgRgb\":66051"));
+        assert!(terminal.spans(0, false).contains("\"fgRgb\":66051"));
         terminal.feed("\x1b[?1049hALT");
         assert_eq!(terminal.visible(), "ALT");
         terminal.feed("\x1b[?1049l");
         assert!(terminal.visible().contains("main"));
+    }
+
+    #[test]
+    fn a_smaller_window_loses_no_lines_and_a_bigger_one_brings_them_back() {
+        let mut terminal = TerminalBuffer::new(20, 8);
+        terminal.feed("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\n$ ");
+        terminal.resize(20, 4);
+        assert_eq!((terminal.visible().as_str().trim_end(), terminal.history()), ("four\nfive\nsix\n$", 3));
+        terminal.feed("ls");
+        assert!(terminal.visible().ends_with("$ ls"));
+        assert_eq!(terminal.all(), "one\ntwo\nthree\nfour\nfive\nsix\n$ ls");
+        terminal.resize(12, 8);
+        assert_eq!((terminal.visible().as_str(), terminal.history()), ("one\ntwo\nthree\nfour\nfive\nsix\n$ ls", 0));
+        terminal.feed(" -l");
+        assert!(terminal.visible().ends_with("$ ls -l"));
+        // Room below the cursor goes before any text does.
+        let mut fresh = TerminalBuffer::new(20, 8);
+        fresh.feed("hello");
+        fresh.resize(20, 4);
+        assert_eq!((fresh.visible().as_str(), fresh.history()), ("hello", 0));
+    }
+
+    #[test]
+    fn the_shell_comes_back_whole_after_a_full_screen_program_was_resized() {
+        let mut terminal = TerminalBuffer::new(20, 6);
+        terminal.feed("a\r\nb\r\nc\r\nd\r\n$ vim");
+        terminal.feed("\x1b[?1049hEDITOR");
+        assert_eq!(terminal.history(), 0);
+        terminal.resize(20, 4);
+        assert_eq!(terminal.visible(), "EDITOR");
+        terminal.feed("\x1b[?1049l");
+        assert_eq!(terminal.all(), "a\nb\nc\nd\n$ vim");
+        terminal.feed("!");
+        assert!(terminal.visible().ends_with("$ vim!"));
+    }
+
+    #[test]
+    fn the_view_scrolls_back_through_the_history() {
+        let mut terminal = TerminalBuffer::new(20, 4);
+        for line in 1..=10 {
+            terminal.feed(&format!("line{line}\r\n"));
+        }
+        assert_eq!(terminal.history(), 7);
+        let shown = |back: usize| {
+            let rows: serde_json::Value = serde_json::from_str(&terminal.spans(back, true)).unwrap();
+            rows.as_array().unwrap().iter().map(|row| row[0]["text"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(0)[..3], ["line8", "line9", "line10"]);
+        assert_eq!(shown(2), ["line6", "line7", "line8", "line9"]);
+        assert_eq!(shown(99), ["line1", "line2", "line3", "line4"]);
+        let mut long = TerminalBuffer::new(10, 4);
+        long.feed(&"x\r\n".repeat(HISTORY + 50));
+        assert_eq!(long.history(), HISTORY);
     }
 
     #[test]

@@ -113,7 +113,8 @@ public class BackupSetTests
         string script = BackupSetCommands.BuildBackupScript(set);
         Assert.Contains("borg create --stats --compression 'zstd,6'", script);
         Assert.Contains("--stdin-name", script);
-        Assert.Contains("borg prune --keep-daily 7", script);
+        Assert.Contains("borg prune --glob-archives", script);
+        Assert.Contains("--keep-daily 7", script);
         Assert.Contains("borg compact", script);
         Assert.DoesNotContain("restic", script);
     }
@@ -275,6 +276,120 @@ public class BackupSetTests
         Assert.Single(snapshots);
         Assert.Equal("nightly-20261201", snapshots[0].Id);
         Assert.Equal(new DateTimeOffset(2026, 12, 1, 2, 30, 0, TimeSpan.Zero), snapshots[0].Time);
+    }
+
+    [Fact]
+    public void Snapshots_ReadBorgsOwnListing()
+    {
+        // `borg list --json` prints one indented document, with the server's local time and no zone.
+        string output = """
+            Warning: something
+            {
+                "archives": [
+                    { "archive": "nightly-app-db-20261130T023000Z", "id": "80cd", "name": "nightly-app-db-20261130T023000Z", "start": "2026-11-30T03:30:00.000000", "time": "2026-11-30T03:30:00.000000" },
+                    { "archive": "nightly-app-db-2-20261201T023000Z", "id": "90cd", "name": "nightly-app-db-2-20261201T023000Z", "time": "2026-12-01T03:30:00.000000" }
+                ],
+                "encryption": { "mode": "repokey" },
+                "repository": { "id": "0cbe", "location": "/mnt/borg" }
+            }
+            """;
+        BackupSnapshot[] found = [.. BackupSnapshotParser.Parse(BackupEngine.Borg, output)];
+        Assert.Equal(["nightly-app-db-2-20261201T023000Z", "nightly-app-db-20261130T023000Z"], found.Select(s => s.ShortId));
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 2, 30, 0, TimeSpan.Zero), found[0].Time);
+
+        BackupSet set = Set(BackupEngine.Borg);
+        BackupSource source = new() { Kind = BackupSourceKind.Path, Name = "app/db", Path = "/srv/app" };
+        Assert.True(found[1].Holds(source, set));
+        Assert.False(found[0].Holds(source, set));
+    }
+
+    [Fact]
+    public void Snapshots_KnowWhichSourceTheyHold()
+    {
+        BackupSet set = Set();
+        BackupSnapshot Of(string path) => new("80cd07219ad725b3", Now, "web-01", [], Paths: [path]);
+        Assert.Equal("80cd0721", Of("/x").ShortId);
+        Assert.True(Of("/" + BackupSetCommands.DumpPipelines(set.Sources[0], set)[0].FileName).Holds(set.Sources[0], set));
+        BackupSource volume = new() { Kind = BackupSourceKind.Volume, Volume = "data" };
+        Assert.True(Of("/var/lib/docker/volumes/data/_data").Holds(volume, set));
+        Assert.False(Of("/var/lib/docker/volumes/data2/_data").Holds(volume, set));
+    }
+
+    [Theory]
+    [InlineData("*-*-* 02:30:00", 1)]
+    [InlineData("daily", 1)]
+    [InlineData("", 1)]
+    [InlineData("Mon *-*-* 02:30:00", 7)]
+    [InlineData("Mon,Thu *-*-* 02:30:00", 4)]
+    [InlineData("Mon..Fri *-*-* 02:30:00", 3)]
+    [InlineData("Sat,Sun 03:00", 6)]
+    [InlineData("weekly", 7)]
+    [InlineData("*-*-01 04:00:00", 31)]
+    [InlineData("*-*-1,15 04:00:00", 17)]
+    [InlineData("*-01-01", 366)]
+    public void A_schedule_tells_how_long_a_backup_may_take_to_come(string schedule, int days)
+    {
+        Assert.Equal(TimeSpan.FromDays(days), BackupSets.ScheduleEvery(schedule));
+        BackupSet set = Set();
+        set.Schedule = schedule;
+        set.LastRunOk = true;
+        set.LastRunUtc = Now - TimeSpan.FromDays(days);
+        Assert.DoesNotContain(BackupAttention.Collect([set], null, Now), i => i.Kind == OpsDesk.Core.Notifications.NoticeKind.BackupStale);
+        set.LastRunUtc = Now - TimeSpan.FromDays(days + 1.5);
+        Assert.Contains(BackupAttention.Collect([set], null, Now), i => i.Kind == OpsDesk.Core.Notifications.NoticeKind.BackupStale);
+    }
+
+    [Fact]
+    public void A_failed_run_is_not_the_last_backup()
+    {
+        using var sets = new TempFile();
+        using var runs = new TempFile();
+        var store = new BackupSetStore(sets.Path, runs.Path, () => Now);
+        BackupSet set = Set();
+        set.LastRunUtc = Now;
+        set.LastRunOk = true;
+        store.Upsert(set);
+        Assert.Equal(Now, store.LastBackupUtc(set.Id));
+        store.RecordRun(new() { SetId = set.Id, StartedUtc = Now.AddDays(-2), FinishedUtc = Now.AddDays(-2), Success = true });
+        store.RecordRun(new() { SetId = set.Id, StartedUtc = Now, FinishedUtc = Now, Success = false });
+        set.LastRunOk = false;
+        store.Upsert(set);
+        Assert.Equal(Now.AddDays(-2), store.LastBackupUtc(set.Id));
+    }
+
+    [Fact]
+    public void Old_scripts_on_servers_are_reported_until_they_are_replaced()
+    {
+        using var sets = new TempFile();
+        using var runs = new TempFile();
+        string id = new('a', 64);
+        BackupSet old = Set();
+        old.LastRunOk = true;
+        old.LastRunUtc = Now;
+        old.Sources = [new() { Kind = BackupSourceKind.Postgres, Name = "shop-db-1", Container = id }, new() { Kind = BackupSourceKind.Volume, Name = "data", Volume = "data", Container = "app-1" }];
+        Assert.True(old.NeedsScriptUpdate);
+        Assert.Contains(BackupAttention.Collect([old], null, Now), n => n.Reason.Contains("outdated", StringComparison.Ordinal));
+
+        BackupSet updated = old.ForReinstall();
+        Assert.Equal(["shop-db-1", "app-1"], updated.Sources.Select(s => s.Container));
+        Assert.Equal(id, old.Sources[0].Container);
+        Assert.False(updated.NeedsScriptUpdate);
+        Assert.DoesNotContain(BackupAttention.Collect([updated], null, Now), n => n.Reason.Contains("outdated", StringComparison.Ordinal));
+
+        new BackupSetStore(sets.Path, runs.Path, () => Now).Upsert(updated);
+        Assert.False(Assert.Single(new BackupSetStore(sets.Path, runs.Path, () => Now).List()).NeedsScriptUpdate);
+        Assert.False(new BackupSet().NeedsScriptUpdate);
+    }
+
+    [Fact]
+    public void A_database_on_the_host_itself_needs_its_name()
+    {
+        BackupSet set = Set();
+        set.Sources = [new BackupSource { Kind = BackupSourceKind.Postgres, Name = "main" }];
+        Assert.Contains(BackupSets.Validate(set), e => e.Contains("database name", StringComparison.Ordinal));
+        set.Sources[0].Database = "app";
+        Assert.Empty(BackupSets.Validate(set));
+        Assert.All(BackupSetCommands.DumpPipelines(set.Sources[0], set), dump => Assert.StartsWith("runuser -u postgres -- ", dump.Command));
     }
 
     [Fact]
@@ -449,11 +564,14 @@ public class BackupSetTests
     }
 
     [Fact]
-    public void InstallUpdate_WithoutNewCredentials_KeepsEnvAndPassword()
+    public void InstallUpdate_WithoutNewCredentials_KeepsThePasswordAndTheKeys()
     {
         BackupSet set = Set();
         string update = BackupSetCommands.BuildInstallScript(set, null, preserveExistingCredentials: true);
-        Assert.DoesNotContain("install -m 600 /dev/null " + OpsDesk.Core.Connectors.RemoteActionCommands.ShellQuote(BackupSetCommands.EnvPath(set, set.Repositories[0])), update);
+        string pass = BackupSetCommands.EnvPath(set, set.Repositories[0]).Replace(".env", ".pass", StringComparison.Ordinal);
+        Assert.DoesNotContain("install -m 600 /dev/null " + OpsDesk.Core.Connectors.RemoteActionCommands.ShellQuote(pass), update);
+        // The address is written again, because it may have changed; the credentials come from the file on the host.
+        Assert.Contains("KEPT=$(grep", update);
         string fresh = BackupSetCommands.BuildInstallScript(set);
         Assert.Contains(BackupSetCommands.EnvPath(set, set.Repositories[0]), fresh);
     }

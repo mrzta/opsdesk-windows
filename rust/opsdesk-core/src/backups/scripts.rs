@@ -12,6 +12,7 @@ for t in $(systemctl list-unit-files --type=timer --no-legend 2>/dev/null | awk 
   sact=$(systemctl show "$s" -p ActiveState --value 2>/dev/null)
   desc=$(systemctl show "$s" -p Description --value 2>/dev/null | tr '|' '/')
   echo "@@TIMER|$t|$s|$act|$next|$last|$res|$st|$sact|$desc"
+  echo "@@CALENDAR|$t|$(systemctl show "$t" -p TimersCalendar --value 2>/dev/null | sed -n 's/.*OnCalendar=\([^;]*\) ;.*/\1/p' | head -1)"
 done
 echo "@@RESTIC|$(command -v restic >/dev/null 2>&1 && restic version 2>/dev/null | head -1 || echo missing)"
 ls -1 /etc/opsdesk-backup 2>/dev/null | sed 's/^/@@PLAN|/'"##;

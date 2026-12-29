@@ -57,7 +57,8 @@ public sealed record BackupTimerInfo(
     DateTimeOffset? LastRun,
     string Result,
     int ExitStatus,
-    bool Running)
+    bool Running,
+    TimeSpan? Every = null)
 {
     public bool IsOpsDesk => Timer.StartsWith(ResticBackupBuilder.UnitPrefix, StringComparison.Ordinal);
     public bool Failed => !Running && ((Result.Length > 0 && !string.Equals(Result, "success", StringComparison.OrdinalIgnoreCase)) || ExitStatus != 0);

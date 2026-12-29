@@ -1,3 +1,14 @@
+### What's new (v2.2.12)
+
+- **Backups, please update your sets:** scripts from earlier versions could delete backups, because only the newest snapshot of a whole set stayed for each day. OpsDesk now shows which sets are affected on *Backups*, and *Update now* replaces their scripts. Snapshots and passwords stay.
+- **More reliable backups:** a dump that stops halfway is no longer kept as the newest backup, an interrupted run counts as failed, and database backups keep working after a stack update. PostgreSQL and `/etc` backups that always failed now work.
+- **Restores:** *Replace live data* restores the backup itself. For folders and volumes it could take the safety snapshot it had just made.
+- **Terminal:** it uses the whole page, scrolls back with the mouse wheel, and *Find* jumps to the matches. Making the window smaller no longer loses lines.
+- **Databases:** containers are read and dumped with their own user and database.
+- **Never twice:** when the connection drops during a command, the command is not sent again.
+- **Your data:** a settings file that cannot be read is kept as a copy before a new one is saved.
+- **Security:** fail2ban also guards SSH on another port, and OpsDesk warns before a fix would lock itself out.
+
 ### What's new (v2.2.11)
 
 - **Shorter questions:** when something is about to change on a server, OpsDesk asks in one sentence with the action and *Cancel*. The script is behind *Show script*, and long lines are no longer cut off.

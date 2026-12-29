@@ -21,7 +21,8 @@ public static class BackupSetEditorDialog
     {
         var panel = new StackPanel { Spacing = 12, MinWidth = 540, Padding = new Thickness(0, 4, 12, 0) };
         var error = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Error };
-        var name = new TextBox { Header = "Set name", PlaceholderText = "e.g. nightly", Text = existing?.Name ?? "" };
+        // The files, the timer and the snapshots on the server carry the name, so it stays.
+        var name = new TextBox { Header = existing is null ? "Set name" : "Set name (cannot be changed later)", PlaceholderText = "e.g. nightly", Text = existing?.Name ?? "", IsReadOnly = existing is not null };
         var engine = new ComboBox { Header = "Engine", HorizontalAlignment = HorizontalAlignment.Stretch };
         engine.Items.Add(new ComboBoxItem { Content = "restic (default)", Tag = BackupEngine.Restic });
         engine.Items.Add(new ComboBoxItem { Content = "borg (local/SSH only)", Tag = BackupEngine.Borg });
@@ -245,7 +246,9 @@ public static class BackupSetEditorDialog
             _detected = item;
             _source = existing;
             _check = new CheckBox { Content = Label(item), IsChecked = existing is not null || prefill };
-            _container = new TextBox { Text = existing?.Container ?? item.Container, PlaceholderText = "container (optional)", Visibility = item.Kind is BackupSourceKind.Volume or BackupSourceKind.Postgres or BackupSourceKind.MariaDb or BackupSourceKind.MySql or BackupSourceKind.Mongo or BackupSourceKind.Redis ? Visibility.Visible : Visibility.Collapsed };
+            // Sets from before 2.2.12 have the container's id, which is gone after the next update of its stack.
+            bool isId = existing is { Container.Length: 64 } && existing.Container.All(char.IsAsciiHexDigit) && item.Container.Length > 0;
+            _container = new TextBox { Text = existing is null || isId ? item.Container : existing.Container, PlaceholderText = "container (optional)", Visibility = item.Kind is BackupSourceKind.Volume or BackupSourceKind.Postgres or BackupSourceKind.MariaDb or BackupSourceKind.MySql or BackupSourceKind.Mongo or BackupSourceKind.Redis ? Visibility.Visible : Visibility.Collapsed };
             _database = new TextBox { Text = existing?.Database ?? item.Database, PlaceholderText = "database (optional)", Visibility = item.Kind is BackupSourceKind.Postgres or BackupSourceKind.MariaDb or BackupSourceKind.MySql or BackupSourceKind.Mongo ? Visibility.Visible : Visibility.Collapsed };
             _path = new TextBox { Text = existing?.Path ?? item.Path, PlaceholderText = "absolute path", Visibility = item.Kind is BackupSourceKind.Path or BackupSourceKind.Sqlite ? Visibility.Visible : Visibility.Collapsed };
             View = Build();

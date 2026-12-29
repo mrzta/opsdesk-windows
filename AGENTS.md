@@ -55,6 +55,7 @@ App: `MainWindow` (NavigationView; tag→page switch in `OnNavSelectionChanged`,
 ScrollViewer > StackPanel (`Padding 24,16,24,24`, `Spacing 16`, `MaxWidth 1100`); header Grid = title/subtitle + host `ComboBox` (200 wide) + Refresh; cards built in code-behind. To add a page: NavigationViewItem (Tag+glyph) in `MainWindow.xaml`, a `case` in the switch, an entry in `Pages`. Layout must survive 900 px width (stack headers, `TextTrimming`, horizontal ScrollViewers for action rows).
 
 ## Gotchas
+- Backup scripts stay on servers after an app update. When a change must reach them, raise `REVISION` in `rust/opsdesk-core/src/backups/sets.rs`; the app then asks the user to update those sets.
 - Missing `using` shows as misleading `WMC9999/WMC1509`; fix the CS0246 first.
 - Core JSON persistence uses source-generated contexts; a new persisted type needs a `JsonSerializerContext`.
 - `CommandExecutionResult`: `StdOut`, `StdErr`, `ExitCode`, `Success`, `DurationMs`, `CombinedOutput`.

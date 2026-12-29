@@ -528,6 +528,25 @@ public sealed class DomainExpiryTests
     }
 
     [Fact]
+    public void A_domain_added_during_a_check_is_not_lost()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "opsdesk-domain-expiry-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var store = new DomainExpiryStore(path);
+            store.Save(new DomainExpirySettings { Domains = [new TrackedDomain { Domain = "example.com" }] });
+            DomainExpirySettings duringTheCheck = store.Load();
+            store.Update(s => s.Domains.Add(new TrackedDomain { Domain = "example.org" }));
+            var found = new DomainExpirySnapshot("example.com", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(100), DomainExpiryState.Ok, "ok");
+            store.Update(s => s.Snapshots = [found]);
+            Assert.Single(duringTheCheck.Domains);
+            Assert.Equal(["example.com", "example.org"], store.Load().Domains.Select(d => d.Domain));
+            Assert.Single(store.Load().Snapshots);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Store_round_trips_domains_and_snapshots_without_secrets()
     {
         string path = Path.Combine(Path.GetTempPath(), "opsdesk-domain-expiry-" + Guid.NewGuid().ToString("N") + ".json");

@@ -19,7 +19,14 @@ internal static class BackupStatusReader
             if (finished is null || finished <= set.LastRunUtc) continue;
             set.LastRunUtc = finished;
             set.LastRunOk = status.Success;
-            set.LastRunSummary = status.Success ? "Success" : status.Partial ? "One repository failed" : "Failed";
+            set.LastRunSummary = status.Success ? "Success" : status.Partial ? "Only partly done" : "Failed";
+            // The server checks the repositories itself; the status file has them in the order of the set.
+            foreach ((BackupRepositoryStatus found, BackupRepository repo) in status.Repositories.Zip(set.Repositories))
+            {
+                if (found.Checked is not { } passed || found.Name != repo.DisplayName) continue;
+                repo.LastCheckUtc = finished;
+                repo.LastCheckOk = passed;
+            }
             App.BackupSets.Upsert(set);
             App.BackupSets.RecordRun(new()
             {

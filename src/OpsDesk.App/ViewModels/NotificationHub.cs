@@ -152,6 +152,10 @@ public sealed class NotificationHub
                 certificates.Add(new(monitor.Definition.Id, CertHost(monitor.Definition), days, monitor.Definition.CertWarnDays));
         certificates.AddRange(App.CertWatch.Snapshot().Select(check => new NoticeCertificate(check.TargetId, check.Host, check.DaysLeft, App.CertWatch.WarnDays)));
 
+        // The sets of a removed server are on no page any more, so nobody could end their warnings.
+        HashSet<Guid> known = App.ViewModel.AllHosts.Select(host => host.Id).ToHashSet();
+        List<OpsDesk.Core.Backups.BackupSet> sets = App.BackupSets.List().Where(set => !App.ViewModel.HostsLoaded || known.Contains(set.HostId)).ToList();
+
         NoticeHostKey[] hostKeys;
         lock (_hostKeyChanges) hostKeys = [.. _hostKeyChanges.Values];
 
@@ -162,10 +166,10 @@ public sealed class NotificationHub
             Certificates = certificates,
             FailedJobs = App.Attention.AllFailed(),
             HostKeys = hostKeys,
-            Issues = OpsDesk.Core.Backups.BackupAttention.Collect(App.BackupSets.List(), id => App.BackupSets.LatestRun(id), now)
+            Issues = OpsDesk.Core.Backups.BackupAttention.Collect(sets, id => App.BackupSets.LatestRun(id), now)
                 .Concat(OpsDesk.Core.Dns.DnsZoneAttention.Notices(App.DnsHealth.All(), now,
                     health => App.Attention.AcceptedIds(OpsDesk.Core.Dns.DnsZoneAttention.RuleId(health.Provider, health.ZoneId)))).ToList(),
-            Sources = App.BackupSets.List().Select(set => set.Id.ToString("D"))
+            Sources = sets.Select(set => set.Id.ToString("D"))
                 .Concat(App.DnsHealth.All().Select(health => OpsDesk.Core.Dns.DnsZoneAttention.RuleId(health.Provider, health.ZoneId).ToString("D"))).ToList()
         };
     }

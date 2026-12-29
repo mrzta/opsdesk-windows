@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 
 use super::rules::{is_database, is_name, is_safe_path, is_snapshot};
 use super::sets::{
-    Dump, MYSQL_PASSWORD, STATE, archive_prefix, dumps, environment, is_restic, is_streamed, source_name, volume_path,
+    ANY_TIME, Dump, MYSQL_PASSWORD, PODMAN, POSTGRES_DB, POSTGRES_PEER, POSTGRES_USER, STATE, archive_prefix, dumps, environment, is_restic,
+    is_streamed, source_name, tag, volume_path,
 };
 use super::{Failure, Result, text_of};
 use crate::shell_quote;
@@ -35,7 +36,6 @@ fn slug(value: &str) -> String {
 const MONGO_LOGIN: &str = "set --; if [ -n \"${MONGO_INITDB_ROOT_USERNAME:-}\" ]; then umask 077; cfg=$(mktemp); \
     printf 'password: %s\\n' \"$MONGO_INITDB_ROOT_PASSWORD\" > \"$cfg\"; trap 'rm -f \"$cfg\"' EXIT; \
     set -- --username \"$MONGO_INITDB_ROOT_USERNAME\" --config \"$cfg\" --authenticationDatabase admin; fi; ";
-const POSTGRES_USER: &str = "\"${POSTGRES_USER:-postgres}\"";
 const USER_TABLES: &str = "select count(*) from information_schema.tables where table_schema not in";
 
 struct Step {
@@ -62,7 +62,7 @@ impl Steps {
 
     /// One script that stops at the first failure, so a restore only succeeds when every step did.
     fn script(&self) -> String {
-        let mut script = "set -euo pipefail\numask 077\n".to_owned();
+        let mut script = format!("set -euo pipefail\numask 077\n{PODMAN}\n");
         if !self.after.is_empty() {
             let commands: String = self.after.iter().map(|step| format!("  {} || true\n", step.command)).collect();
             script += &format!("clean_up(){{\n{commands}}}\ntrap clean_up EXIT\n");
@@ -108,7 +108,12 @@ impl<'a> Job<'a> {
 
     /// Runs shell code where the live database is: in its container, or on the host itself.
     fn on_live(&self, code: &str) -> String {
-        if self.has_container() { inside(&self.container(), code) } else { format!("sh -c {}", shell_quote(code)) }
+        if self.has_container() { inside(&self.container(), code) } else { self.on_host(code) }
+    }
+
+    fn on_host(&self, code: &str) -> String {
+        let user = if self.kind == "Postgres" { POSTGRES_PEER } else { "" };
+        format!("{user}sh -c {}", shell_quote(code))
     }
 
     /// Feeds the snapshot's dump to shell code where the live database is.
@@ -116,7 +121,7 @@ impl<'a> Job<'a> {
         if self.has_container() {
             pipe_inside(input, &self.container(), code)
         } else {
-            format!("{input} | sh -c {}", shell_quote(code))
+            format!("{input} | {}", self.on_host(code))
         }
     }
 
@@ -135,7 +140,7 @@ impl<'a> Job<'a> {
         if !is_restic(self.repo) {
             // "latest" means the newest archive of this source; the pattern is the time in its name.
             let find = if self.snapshot == "latest" {
-                let pattern = archive_prefix(self.set, self.source, 0) + "????????T??????Z";
+                let pattern = archive_prefix(self.set, self.source, 0) + ANY_TIME;
                 format!("$(borg list --glob-archives {} --last 1 --short)", shell_quote(&pattern))
             } else {
                 shell_quote(self.snapshot)
@@ -149,9 +154,13 @@ impl<'a> Job<'a> {
         steps
     }
 
-    /// Every source has snapshots of its own, so the newest one is looked up by path.
+    /// Every source has snapshots of its own, so the newest one is looked up by path. The host and the tag keep out other
+    /// servers with the same folder, and the safety snapshot that was made a moment ago.
     fn restic_snapshot(&self, path: &str) -> String {
-        if self.snapshot == "latest" { format!("latest --path {path}") } else { shell_quote(self.snapshot) }
+        if self.snapshot != "latest" {
+            return shell_quote(self.snapshot);
+        }
+        format!("latest --host {} --tag {} --path {path}", shell_quote(text_of(self.set, "hostName")), tag(self.set))
     }
 
     /// Prints the dump of a streamed source.
@@ -325,15 +334,18 @@ impl<'a> Job<'a> {
     fn in_place(&self, steps: &mut Steps, now: Moment) {
         steps.add("Safety snapshot", self.safety_snapshot(now));
         let database = text_of(self.source, "database");
-        if !self.is_server() && self.has_container() {
-            let container = self.container();
-            steps.after.push(step("Start the container again", format!("[ -z \"$STOPPED\" ] || docker start {container} >/dev/null")));
+        let volume = self.kind == "Volume";
+        if volume || !self.is_server() && self.has_container() {
+            // Files that a running container has open cannot be replaced safely, so everything that uses the volume stops.
+            let users = if volume {
+                format!("docker ps -q --filter volume={}", shell_quote(text_of(self.source, "volume")))
+            } else {
+                format!("docker ps -q --filter name={}", shell_quote(&format!("^/?{}$", text_of(self.source, "container").replace('.', "\\."))))
+            };
+            steps.after.push(step("Start what was stopped", "[ -z \"$STOPPED\" ] || docker start $STOPPED >/dev/null".to_owned()));
             steps.run.push(Step {
-                title: "Stop the container",
-                command: format!(
-                    "STOPPED=\nif [ \"$(docker inspect --format '{{{{.State.Running}}}}' {container})\" = true ]; then\n  \
-                     STOPPED=1\n  docker stop {container} >/dev/null\nfi"
-                ),
+                title: "Stop the containers that use it",
+                command: format!("STOPPED=$({users})\n[ -z \"$STOPPED\" ] || docker stop $STOPPED >/dev/null"),
                 destructive: true,
             });
             // The clean-up runs before this step too, when the safety snapshot fails.
@@ -341,8 +353,7 @@ impl<'a> Job<'a> {
         }
         let command = match self.kind {
             "Postgres" => {
-                let own = "\"${POSTGRES_DB:-${POSTGRES_USER:-postgres}}\"";
-                let name = if database.is_empty() { own.to_owned() } else { shell_quote(database) };
+                let name = if database.is_empty() { POSTGRES_DB.to_owned() } else { shell_quote(database) };
                 let fill = format!("pg_restore -U {POSTGRES_USER} -d {name} --clean --if-exists --no-owner --single-transaction");
                 self.pipe_live(&self.extract(), &fill)
             }
@@ -363,10 +374,25 @@ impl<'a> Job<'a> {
                 // Written into the old file, which keeps its owner and permissions.
                 format!("{} > {copy}\n{}\nrm -f -- {wal} {shm}\ncat {copy} > {live}\nrm -f -- {copy}", self.extract(), quick_check(&copy))
             }
-            _ => self.extract_to("/"),
+            _ => {
+                self.check_files(steps);
+                self.extract_to("/")
+            }
         };
         let title = if self.is_server() { "Restore over the live database" } else { "Restore over the live files" };
         steps.run.push(Step { title, command, destructive: true });
+    }
+
+    /// restic also succeeds when the snapshot has none of the files, for example because it is one of another source.
+    fn check_files(&self, steps: &mut Steps) {
+        if is_restic(self.repo) {
+            let path = if self.kind == "Volume" { "\"$VOLUME_PATH\"".to_owned() } else { shell_quote(text_of(self.source, "path")) };
+            let missing = "echo 'This snapshot has no files of this source.' >&2; exit 1";
+            let list = format!("restic ls {} {path} | grep -xF -- {path} >/dev/null", self.restic_snapshot(&path));
+            // Before anything stops.
+            let at = steps.run.iter().position(|step| step.destructive).unwrap_or(steps.run.len());
+            steps.run.insert(at, step("Check the snapshot", format!("{list} || {{ {missing}; }}")));
+        }
     }
 
     /// A fresh snapshot of the live source. An in-place restore stops when this fails.
@@ -470,6 +496,9 @@ pub fn plan(args: &Value) -> Result<Value> {
             warnings.push(
                 "In-place restore overwrites live data. A fresh safety snapshot is taken first; if it fails, the restore aborts.".to_owned(),
             );
+            if matches!(job.kind, "Volume" | "Path") {
+                warnings.push("Files that were added after the snapshot stay where they are.".to_owned());
+            }
             if job.is_server() {
                 warnings.push("Stop the apps that use this database before restoring, and start them afterwards.".to_owned());
             }

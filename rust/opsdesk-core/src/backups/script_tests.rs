@@ -18,6 +18,7 @@ date(){ case "$*" in +%u) echo 3;; +%d) echo 15;; *) command date "$@";; esac; }
 docker(){
   echo "docker $*" >> "$LOG"
   case "$*" in
+    "ps -q"*) echo app-1;;
     "volume inspect"*gone*) return 1;;
     "volume inspect"*) echo "$ROOT/volume";;
     *State.Running*) echo true;;
@@ -33,12 +34,49 @@ restic(){
     dump) [ -z "${DAMAGED:-}" ] || return 1; printf 'CREATE DATABASE `app`;\nUSE `app`;\nCREATE TABLE t;\n';;
     backup) case "$*" in *--stdin*) cat >/dev/null;; esac; [ -z "${NO_BACKUP:-}" ];;
     restore) while [ "$1" != --target ]; do shift; done; [ -n "${EMPTY:-}" ] || echo data > "$2/file";;
+    ls) [ -n "${EMPTY:-}" ] || printf '%s\n' "snapshot 1 of [x]:" "${@: -1}";;
   esac
 }
 borg(){ echo "borg $*" >> "$LOG"; case "$1" in list) echo nightly-app-20261201T023000Z;; create) cat >/dev/null;; esac; }
 "#;
 
+/// restic and borg that keep what they get in `$ROOT/store`, one line per snapshot: id|day|host|tags|path|content. Forgetting and
+/// `latest` follow the real programs: one snapshot per day and group stays, and the filters narrow the choice.
+const STORE: &str = r#"
+STORE="$ROOT/store"; touch "$STORE"; DAY=${DAY:-10}
+pick(){ awk -F'|' -v h="$host" -v t="$tag" -v p="$path" '(h==""||$3==h) && (t==""||index(","$4",",","t",")) && (p==""||$5==p)' "$STORE"; }
+options(){ host= tag= path= file= group= only=; words=()
+  while [ $# -gt 0 ]; do case "$1" in
+    --host) host=$2; shift;; --tag) tag="$tag${tag:+,}$2"; shift;; --path) path=$2; shift;; --stdin-filename|--stdin-name) file="/$2"; shift;;
+    --group-by) group=$2; shift;; --glob-archives) only=$2; shift;; --target|--include) shift;; --keep-*|--compression|--last) shift;; -*) ;; *) words+=("$1");;
+  esac; shift; done; }
+forget(){ sort -t'|' -k2,2n -k1,1n "$STORE" | awk -F'|' -v by="$1" -v h="$host" -v t="$tag" '
+  { line[NR]=$0; k=(by=="host,paths")?$3"|"$5:$3"|"$4; mine=(h==""||$3==h)&&index(","$4",",","t","); key[NR]=mine?k"|"$2:""; last[key[NR]]=NR }
+  END { for(i=1;i<=NR;i++) if(key[i]==""||last[key[i]]==i) print line[i] }' > "$STORE.new"; mv "$STORE.new" "$STORE"; }
+restic(){
+  echo "restic $*" >> "$LOG"; local what=$1; shift; options "$@"
+  case "$what" in
+    backup) local data=${LIVE:-live} id; [ -z "$file" ] && file=${words[0]} || data=$(tr '\n' ' '); [ -z "${NO_BACKUP:-}" ] || return 1
+      id=$(printf '%08x' $(( $(wc -l < "$ROOT/count" 2>/dev/null || echo 0) + 1 ))); echo >> "$ROOT/count"
+      echo "$id|$DAY|${host:-real-host}|$tag|$file|$data" >> "$STORE"; echo "snapshot $id saved";;
+    forget) if [ ${#words[@]} -gt 0 ]; then grep -v "^${words[0]}|" "$STORE" > "$STORE.new"; mv "$STORE.new" "$STORE"; else forget "$group"; fi;;
+    ls) echo "snapshot of [x]:"; found=$(pick | tail -n1); [ -z "$found" ] || cut -d'|' -f5 <<< "$found";;
+    restore|dump) found=$(pick | tail -n1); [ -n "$found" ] || return 1; echo "restored: $(cut -d'|' -f6 <<< "$found")" >> "$LOG";;
+  esac
+}
+borg(){
+  echo "borg $*" >> "$LOG"; local what=$1; shift; options "$@"
+  case "$what" in
+    create) local data=files; case " $* " in *" - "*) data=$(cat);; esac; echo "${words[0]#::}|$DAY||||$data" >> "$STORE"; return ${BORG_CODE:-0};;
+    delete) grep -vF "${words[0]#::}|" "$STORE" > "$STORE.new"; mv "$STORE.new" "$STORE";;
+    prune) while IFS= read -r line; do name=${line%%|*}; [ -z "$only" ] || case "$name" in $only) ;; *) echo "$line"; continue;; esac; last=$line; done < "$STORE" > "$STORE.new"
+      [ -z "${last:-}" ] || echo "$last" >> "$STORE.new"; last=; mv "$STORE.new" "$STORE";;
+  esac
+}
+"#;
+
 struct Run {
+    store: String,
     ok: bool,
     log: String,
     received: String,
@@ -64,9 +102,14 @@ fn run(script: &str, setup: &str) -> Option<Run> {
     let output = Command::new(bash).arg(format!("{local}/run.sh")).output().unwrap();
     let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
     let log = read("log") + &String::from_utf8_lossy(&output.stdout) + &String::from_utf8_lossy(&output.stderr);
-    let run = Run { ok: output.status.success(), log, received: read("received"), status: parse::status(&read("var/nightly.json")) };
+    let run = Run { store: read("store"), ok: output.status.success(), log, received: read("received"), status: parse::status(&read("var/nightly.json")) };
     let _ = std::fs::remove_dir_all(&root);
     Some(run)
+}
+
+fn stored(set: &Value, setup: &str) -> Option<Run> {
+    let script = call("setScript", &json!({ "set": set })).unwrap();
+    run(&format!("{STORE}\n{}", script.as_str().unwrap()), setup)
 }
 
 fn source(kind: &str) -> Value {
@@ -205,4 +248,114 @@ fn status_files_of_older_scripts_are_still_read() {
     let old = r#"{"set":"nightly","started":1795700000,"finished":1795703600,"result":"partial","repositories":[{name:nas,ok:true}]}"#;
     assert_eq!(parse::status(old)["result"], "partial");
     assert_eq!(parse::statuses(&format!("{old}\nnoise\n{old}")).len(), 2);
+}
+
+#[test]
+fn every_source_keeps_its_newest_backup() {
+    let mut many = set("Postgres", "Restic");
+    let folder = |name: &str| json!({ "kind": "Path", "name": name, "path": format!("/srv/{name}"), "enabled": true });
+    many["sources"] = json!([source("Postgres"), folder("one"), folder("two")]);
+    many["repositories"][0]["id"] = "33333333-3333-3333-3333-333333333333".into();
+    let Some(run) = stored(&many, "docker_dump=1") else { return };
+    // The database dump, its roles and both folders: clean-up after the run must leave all four.
+    for part in ["-app.dump|", "-app.globals.sql|", "|/srv/one|", "|/srv/two|"] {
+        assert!(run.store.contains(part), "{part} is gone:\n{}\n{}", run.store, run.log);
+    }
+
+    many["engine"] = "Borg".into();
+    many["repositories"][0]["engine"] = "Borg".into();
+    // The weekly clean-up is due: its last time is long ago.
+    let old = "mkdir -p \"$ROOT/var\"; touch -d '2020-01-01' \"$ROOT/var/nightly.33333333.prune\"";
+    let run = stored(&many, old).unwrap();
+    assert!(run.log.contains("borg prune") && run.log.contains("borg compact"), "{}", run.log);
+    for part in ["nightly-app-2-20", "nightly-one-20", "nightly-two-20"] {
+        assert!(run.store.contains(part), "{part} is gone:\n{}", run.store);
+    }
+    assert!(run.store.lines().any(|line| line.starts_with("nightly-app-20")), "{}", run.store);
+}
+
+#[test]
+fn a_dump_that_fails_leaves_no_snapshot() {
+    for engine in ["Restic", "Borg"] {
+        let broken = "docker(){ case \"$*\" in *pg_dumpall*) echo roles;; *) printf 'half a du'; return 1;; esac; }";
+        let script = call("setScript", &json!({ "set": set("Postgres", engine) })).unwrap();
+        let Some(run) = run(&format!("{STORE}\n{broken}\n{}", script.as_str().unwrap()), "") else { return };
+        assert!(!run.ok && run.status["result"] == "failed", "{}", run.log);
+        assert!(run.store.contains("roles") && !run.store.contains("half a du"), "{engine}:\n{}\n{}", run.store, run.log);
+    }
+}
+
+#[test]
+fn a_run_that_is_cut_short_did_not_succeed_and_undoes_the_hooks() {
+    let mut hooked = set("Path", "Restic");
+    hooked["hooks"] = json!([{ "when": "PreBackup", "command": "echo maintenance on" }, { "when": "PostBackup", "command": "echo maintenance off" }]);
+    let script = call("setScript", &json!({ "set": hooked })).unwrap();
+    let stop = "restic(){ kill -TERM $$; command sleep 1; }";
+    let Some(cut) = run(&format!("{stop}\n{}", script.as_str().unwrap()), "") else { return };
+    assert!(!cut.ok && cut.status["result"] == "failed", "{} {}", cut.status, cut.log);
+    assert_eq!(cut.log.matches("maintenance off").count(), 1, "{}", cut.log);
+    let fine = backup(&hooked, "").unwrap();
+    assert!(fine.ok && fine.log.matches("maintenance off").count() == 1, "{}", fine.log);
+}
+
+#[test]
+fn borg_warnings_are_not_failures() {
+    let mut set = set("Path", "Borg");
+    set["sources"][0]["container"] = "".into();
+    let Some(run) = stored(&set, "BORG_CODE=1") else { return };
+    assert!(run.ok && run.status["result"] == "success", "{}", run.log);
+    assert!(!stored(&set, "BORG_CODE=2").unwrap().ok);
+}
+
+#[test]
+fn a_check_on_the_server_is_reported() {
+    let mut set = set("Path", "Restic");
+    set["checkWeekly"] = true.into();
+    let Some(first) = backup(&set, "") else { return };
+    assert!(!first.log.contains("restic check") && first.status["repositories"][0]["checked"].is_null(), "{}", first.log);
+    let due = "mkdir -p \"$ROOT/var\"; touch -d '2020-01-01' \"$ROOT/var/nightly.33333333.check\"";
+    let run = backup(&set, due).unwrap();
+    assert!(run.ok && run.log.contains("restic check --read-data-subset=5%"), "{}", run.log);
+    assert_eq!(run.status["repositories"][0]["checked"], true);
+}
+
+#[test]
+fn an_in_place_restore_uses_the_backup_and_not_the_safety_snapshot() {
+    let mut live = set("Path", "Restic");
+    live["sources"][0]["container"] = "".into();
+    let args = json!({ "set": live, "repo": live["repositories"][0], "source": live["sources"][0], "mode": "InPlace", "target": "app",
+        "snapshotId": "latest", "now": "2026-12-01T00:00:00Z" });
+    let plan = call("restorePlan", &args).unwrap();
+    // Another server keeps the same folder in the same repository, and its backup is newer.
+    let before = "printf '%s\\n' '0000000a|9|web-01|opsdesk-nightly,src-path|/srv/app|good' '0000000b|10|web-02|opsdesk-nightly,src-path|/srv/app|other server' > \"$STORE\"";
+    let script = format!("{STORE}\n{before}\nLIVE=damaged\n{}", plan["script"].as_str().unwrap());
+    let Some(run) = run(&script, "") else { return };
+    assert!(run.ok && run.store.contains("|damaged"), "no safety snapshot: {}\n{}", run.store, run.log);
+    assert!(run.log.contains("restored: good"), "{}", run.log);
+}
+
+#[test]
+fn an_update_keeps_credentials_and_puts_everything_back_when_it_fails() {
+    let mut cloud = set("Path", "Restic");
+    cloud["repositories"][0]["kind"] = "S3".into();
+    cloud["repositories"][0]["location"] = "new-bucket/web".into();
+    let install = |credentials: Value| {
+        let script = call("setInstall", &json!({ "set": cloud, "credentials": credentials, "preserve": true })).unwrap();
+        script.as_str().unwrap().split_once('\n').unwrap().1.replace("/etc/systemd/system", "$ROOT/units").replace("'$ROOT/units", "\"$ROOT\"'/units")
+    };
+    let files = "command mkdir -p \"$ROOT/units\"; D=\"$ROOT/etc/nightly\"; echo old-password > \"$D/33333333.pass\"; \
+        printf '%s\\n' \"RESTIC_REPOSITORY='s3:old'\" \"AWS_ACCESS_KEY_ID='key'\" \"AWS_SECRET_ACCESS_KEY='it'\\\\''s'\" > \"$D/33333333.env\"; \
+        install(){ case \"$1 $4\" in *null*) :> \"${@: -1}\";; -d*) shift 3; command mkdir -p \"$@\";; esac; }; systemctl(){ :; }";
+    let show = "; echo \"pass=$(cat \"$D/33333333.pass\")\"; ( . \"$D/33333333.env\"; echo \"repo=$RESTIC_REPOSITORY key=$AWS_ACCESS_KEY_ID secret=$AWS_SECRET_ACCESS_KEY\" )";
+    let go = |credentials: Value, restic: &str| {
+        let body = install(credentials);
+        run(&format!("{files}\nrestic(){{ {restic}; }}\n( {body}\n)\n[ $? -eq 0 ] && echo installed || echo refused\n:{show}"), "")
+    };
+    let Some(moved) = go(Value::Null, "return 0") else { return };
+    assert!(moved.log.contains("installed") && moved.log.contains("pass=old-password"), "{}", moved.log);
+    assert!(moved.log.contains("repo=s3:s3.amazonaws.com/new-bucket/web key=key secret=it's"), "{}", moved.log);
+
+    let wrong = json!({ "33333333-3333-3333-3333-333333333333": { "password": "typed by mistake" } });
+    let refused = go(wrong, "return 1").unwrap();
+    assert!(refused.log.contains("refused") && refused.log.contains("pass=old-password") && refused.log.contains("repo=s3:old"), "{}", refused.log);
 }

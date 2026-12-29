@@ -17,7 +17,8 @@ public sealed record BackupRunStatus(
     public TimeSpan? Duration => StartedUtc is { } s && FinishedUtc is { } f ? f - s : null;
 }
 
-public sealed record BackupRepositoryStatus(string Name, bool Ok);
+/// <param name="Checked">How a check in this run ended; null when the run had none.</param>
+public sealed record BackupRepositoryStatus(string Name, bool Ok, bool? Checked = null);
 
 public static class BackupStatusParser
 {

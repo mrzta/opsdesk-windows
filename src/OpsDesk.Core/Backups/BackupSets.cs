@@ -228,6 +228,30 @@ public sealed class BackupSet
     public bool? LastRunOk { get; set; }
     public string LastRunSummary { get; set; } = "";
     public DateTimeOffset? LastRestoreVerifiedUtc { get; set; }
+
+    /// <summary>Which version of the script was installed on the server. Sets from before 2.2.12 have 0.</summary>
+    public int ScriptRevision { get; set; }
+
+    /// <summary>The script on the server has known mistakes and must be replaced.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsScriptUpdate => Sources.Count > 0 && ScriptRevision < BackupSetCommands.ScriptRevision;
+
+    /// <summary>
+    /// The same set for a new installation of its script. Older sets have the id of a database container, which is gone after an
+    /// update of its stack; the source has the container's name.
+    /// </summary>
+    public BackupSet ForReinstall()
+    {
+        BackupSet set = Copy();
+        set.ScriptRevision = BackupSetCommands.ScriptRevision;
+        set.Sources = Sources.Select(source =>
+        {
+            BackupSource copy = source.Copy();
+            if (copy.Container.Length == 64 && copy.Container.All(char.IsAsciiHexDigit) && copy.Name.Length > 0 && BackupSetCommands.IsStreamed(copy)) copy.Container = copy.Name;
+            return copy;
+        }).ToList();
+        return set;
+    }
     public bool KeyAcknowledged { get; set; }
 
     public const string DefaultSchedule = "*-*-* 02:30:00";
@@ -280,4 +304,8 @@ public static class BackupSets
         ArgumentNullException.ThrowIfNull(set);
         return BackupCore.Lines("setProblems", new() { ["set"] = BackupCore.Node(set) });
     }
+
+    /// <summary>The longest time between two runs of a systemd OnCalendar expression.</summary>
+    public static TimeSpan ScheduleEvery(string schedule) =>
+        TimeSpan.Parse(BackupCore.Text("scheduleEvery", new() { ["schedule"] = schedule }), System.Globalization.CultureInfo.InvariantCulture);
 }

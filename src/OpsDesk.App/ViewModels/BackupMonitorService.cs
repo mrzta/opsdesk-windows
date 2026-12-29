@@ -100,7 +100,8 @@ public sealed class BackupMonitorService
                 s.LastRunUtc,
                 s.LastRunOk == false ? "failed" : s.LastRunOk == true ? "success" : "",
                 s.LastRunOk == false ? 1 : 0,
-                false)));
+                false,
+                BackupSets.ScheduleEvery(s.Schedule))));
         if (managed.Count == 0)
         {
             if (_last.TryGetValue(host.Id, out BackupHealth previous) && BackupAlertLogic.IsAlerting(previous))
@@ -143,7 +144,7 @@ public sealed class BackupMonitorService
             .ToArray();
         string message = health == BackupHealth.Failed
             ? $"{host.Name}: backup failed ({string.Join(", ", bad)})"
-            : $"{host.Name}: backup is stale, older than 36 hours ({string.Join(", ", bad)})";
+            : $"{host.Name}: a backup did not run when it should have ({string.Join(", ", bad)})";
         return new AlertEvent(
             BackupAlertLogic.RuleId(host.Id),
             "Backup",

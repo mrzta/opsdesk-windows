@@ -153,7 +153,50 @@ public static class DataVault
     /// <exception cref="UnauthorizedAccessException">Wrong Windows account or corrupted envelope.</exception>
     public static string ReadAllText(string path, string? context = null)
     {
-        lock (AtomicFile.LockFor(path)) return ReadLocked(path, context);
+        lock (AtomicFile.LockFor(path))
+        {
+            try
+            {
+                string text = ReadLocked(path, context);
+                Unread.TryRemove(Path.GetFullPath(path), out _);
+                return text;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException && File.Exists(path))
+            {
+                KeepBeforeOverwriting(path);
+                throw;
+            }
+        }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Unread = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Checked = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// For a store that could not use its file and goes on with nothing: the next save would replace everything in it. The file is
+    /// copied first, so a locked or damaged file never costs the user their servers or settings.
+    /// </summary>
+    internal static void KeepBeforeOverwriting(string path) => Unread[Path.GetFullPath(path)] = true;
+
+    private static void KeepUnreadable(string path, string? context)
+    {
+        string full = Path.GetFullPath(path);
+        bool first = Checked.TryAdd(full, true), unread = Unread.TryRemove(full, out _);
+        if (!first && !unread || !File.Exists(path) || new FileInfo(path).Length == 0) return;
+        if (!unread)
+        {
+            try
+            {
+                string text = ReadLocked(path, context);
+                if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) System.Text.Json.JsonDocument.Parse(text).Dispose();
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { }
+        }
+
+        string kept = $"{path}.{DateTime.UtcNow:yyyyMMddHHmmss}.corrupt";
+        File.Copy(path, kept, overwrite: true);
+        Logging.AppLog.Warn("Storage", Logging.LogEvents.ActionFailed, $"{Path.GetFileName(path)} could not be read before. A copy was kept as {Path.GetFileName(kept)}.");
     }
 
     private static string ReadLocked(string path, string? context)
@@ -243,6 +286,7 @@ public static class DataVault
         }
         else if (Interlocked.Exchange(ref _plaintextWarned, 1) == 0)
             Logging.AppLog.Warn("Security", Logging.LogEvents.ActionFailed, "At-rest encryption is unavailable on this platform; local data files are stored as plaintext. Rely on filesystem permissions.");
+        KeepUnreadable(path, context);
         AtomicFile.WriteRaw(path, payload);
     }
 
@@ -255,5 +299,7 @@ public static class DataVault
             foreach (byte[] m in Masters.Values) CryptographicOperations.ZeroMemory(m);
             Masters.Clear();
         }
+        Unread.Clear();
+        Checked.Clear();
     }
 }

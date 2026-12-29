@@ -63,7 +63,8 @@ pub extern "C" fn opsdesk_monitor_is_due(
         0
     } else if last == 0 {
         1
-    } else if now - last >= interval.max(5) as i64 * 10_000_000 {
+    } else if now < last || now - last >= interval.max(5) as i64 * 10_000_000 {
+        // A last check in the future means the clock was set back; waiting for it would stop the monitor.
         1
     } else {
         0
@@ -335,6 +336,7 @@ mod tests {
             crate::opsdesk_free_string(apply);
         }
         assert_eq!(opsdesk_monitor_is_due(1, 60, 0, 1), 1);
+        assert_eq!([opsdesk_monitor_is_due(1, 60, 100, 200), opsdesk_monitor_is_due(1, 60, 900, 200)], [0, 1]);
     }
 
     #[test]

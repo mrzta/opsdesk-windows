@@ -235,6 +235,19 @@ fn an_ssh_setting_only_counts_when_sshd_uses_it() {
 }
 
 #[test]
+fn fail2ban_guards_the_port_that_ssh_uses() {
+    let install = |ports: &str| {
+        let setup = format!("id(){{ echo 0; }}\napt-get(){{ :; }}\nenv(){{ :; }}\nfail2ban-client(){{ :; }}\nsshd(){{ printf '{ports}'; }}");
+        let index = if fix("apt", "no-bruteforce", 0).contains("fail2ban") { 0 } else { 1 };
+        run(&fix("apt", "no-bruteforce", index), &setup, &[])
+    };
+    let jail = "etc/fail2ban/jail.d/opsdesk-sshd.local";
+    let Some(done) = install("port 2222\\nport 22\\n") else { return };
+    assert!(done.ok && done.file(jail).contains("\nport = 2222,22\n"), "{}{}", done.output, done.file(jail));
+    assert!(install("").unwrap().file(jail).contains("\nport = ssh\n"));
+}
+
+#[test]
 fn automatic_updates_on_fedora_install_security_updates() {
     let setup = "id(){ echo 0; }\ndnf(){ log \"dnf $*\"; }";
     let conf = "etc/dnf/automatic.conf";

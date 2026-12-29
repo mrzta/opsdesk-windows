@@ -83,6 +83,24 @@ if [ "$(id -u)" -eq 0 ] && command -v runuser >/dev/null 2>&1 && id postgres >/d
   PGU='runuser -u postgres --'
 fi"##;
 
+/// A container knows its own user and password. They are read there and never leave it.
+const PG_LOGIN: &str = r##"export PGUSER="${PGUSER:-${POSTGRES_USER:-postgres}}" PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-}}"
+"##;
+const MARIA_LOGIN: &str = r##"P=${MYSQL_ROOT_PASSWORD:-${MARIADB_ROOT_PASSWORD:-}}
+[ -z "$P" ] || export MYSQL_PWD="$P"
+"##;
+const MONGO_LOGIN: &str = r##"set --
+if [ -n "${MONGO_INITDB_ROOT_USERNAME:-}" ]; then
+  umask 077; F=$(mktemp); trap 'rm -f "$F"' EXIT
+  printf 'password: %s\n' "$MONGO_INITDB_ROOT_PASSWORD" > "$F"
+  set -- --username "$MONGO_INITDB_ROOT_USERNAME" --config "$F" --authenticationDatabase admin
+fi
+"##;
+/// The database an image creates at its first start.
+const PG_OWN: &str = "\"${POSTGRES_DB:-${POSTGRES_USER:-postgres}}\"";
+const MARIA_OWN: &str =
+    "\"${MYSQL_DATABASE:-${MARIADB_DATABASE:?this container has no default database; add it on this page with its database name}}\"";
+
 const PG_DUMP: &str = r##"{{PEER}}
 $PGU pg_dump -Fc {{DB}}"##;
 
@@ -222,7 +240,7 @@ if command -v redis-check-rdb >/dev/null 2>&1; then
 fi
 dump_publish "$T""##;
 
-const MONGO_DUMP: &str = r##"mongodump --db {{DB}} --archive --gzip"##;
+const MONGO_DUMP: &str = r##"mongodump {{DB}}--archive --gzip"##;
 
 const MONGO_MAIN: &str = r##"dump_refuse_existing
 RT={{RT}}
@@ -615,7 +633,8 @@ fn update_optional(target: &mut Option<String>, values: &Fields, key: &str, maxi
 
 fn valid_name(value: &str) -> Option<&str> {
     let name = value.trim();
-    is_field_key(name, 63).then_some(name)
+    let safe = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
+    ((1..=63).contains(&name.len()) && name.chars().all(safe) && !name.starts_with(['-', '.'])).then_some(name)
 }
 
 fn valid_file(value: &str) -> Option<&str> {
@@ -661,10 +680,18 @@ fn dump_script(dump: &Dump) -> Option<String> {
             ("FORMAT", &shell_quote(expected)),
         ],
     );
+    // Without a name a container's own database is meant. On the host itself nothing says which one.
+    let inside = dump.container.is_some();
+    let database = |own: &str| match dump.database.trim() {
+        "" if inside => Some(own.to_owned()),
+        name => valid_name(name).map(shell_quote),
+    };
+    let login = |script: &'static str| if inside { script } else { "" };
     let main = match dump.kind {
         "postgres" => {
-            let database = shell_quote(valid_name(dump.database)?);
-            let body = |template| shell_quote(&fill(template, &[("PEER", PG_PEER), ("DB", &database)]));
+            let database = database(PG_OWN)?;
+            let peer = format!("{}{PG_PEER}", login(PG_LOGIN));
+            let body = |template| shell_quote(&fill(template, &[("PEER", &peer), ("DB", &database)]));
             fill(
                 PG_MAIN,
                 &[
@@ -677,13 +704,15 @@ fn dump_script(dump: &Dump) -> Option<String> {
             )
         }
         "mariadb" | "mongo" => {
-            let database = shell_quote(valid_name(dump.database)?);
             let (body, main) = if dump.kind == "mongo" {
-                (MONGO_DUMP, MONGO_MAIN)
+                // Without a name mongodump takes every database.
+                let name = database("").map(|name| if name.is_empty() { name } else { format!("--db {name} ") })?;
+                let own = if inside { MONGO_DUMP.replace("mongodump ", "mongodump \"$@\" ") } else { MONGO_DUMP.to_owned() };
+                (login(MONGO_LOGIN).to_owned() + &fill(&own, &[("DB", &name)]), MONGO_MAIN)
             } else {
-                (MARIA_DUMP, MARIA_MAIN)
+                (login(MARIA_LOGIN).to_owned() + &fill(MARIA_DUMP, &[("DB", &database(MARIA_OWN)?)]), MARIA_MAIN)
             };
-            let body = shell_quote(&fill(body, &[("DB", &database)]));
+            let body = shell_quote(&body);
             fill(main, &[("RT", &runtime), ("C", &container), ("DUMP", &body)])
         }
         "sqlite" => {
@@ -725,7 +754,7 @@ pub extern "C" fn opsdesk_database_dump_command(
         kind: &kind,
         container: container.as_deref(),
         runtime: if runtime == "podman" { "podman" } else { "docker" },
-        database: &or_name(&database),
+        database: &database,
         file: &file,
         format: &format,
         destination: &destination,
@@ -2319,9 +2348,40 @@ mod tests {
         let container = Dump { container: Some("app"), ..base() };
         let wrong_format = Dump { format: "RedisRdb", ..base() };
         let bad_name = Dump { database: "app; rm -rf /", ..dump("postgres", "PostgresCustom") };
-        for refused in [same, outside, climbing, container, wrong_format, bad_name] {
+        let no_name = Dump { database: "", ..dump("postgres", "PostgresCustom") };
+        for refused in [same, outside, climbing, container, wrong_format, bad_name, no_name] {
             assert!(dump_script(&refused).is_none());
         }
+    }
+
+    /// Runs the part of a dump that happens in the container, with tools that show how they were called.
+    fn in_container(kind: &'static str, format: &'static str, database: &'static str, settings: &str) -> Option<String> {
+        let script = dump_script(&Dump { container: Some("db-1"), database, ..dump(kind, format) }).unwrap();
+        let tools = "id(){ echo 1000; }; mktemp(){ echo \"$ROOT.cfg\"; }\n\
+            pg_dump(){ echo \"pg_dump $* user=$PGUSER password=$PGPASSWORD\"; }\n\
+            mariadb-dump(){ echo \"mariadb-dump $* password=${MYSQL_PWD:-none}\"; }\n\
+            mongodump(){ echo \"mongodump $*\"; }\nexport -f id mktemp pg_dump mariadb-dump mongodump";
+        let start = script.find("sh -c '").unwrap() + 6;
+        let end = script[start..].find(" > \"$T\"").unwrap() + start;
+        let bash = crate::test_bash::bash()?;
+        let root = std::env::temp_dir().join(format!("opsdesk-db-{}", std::process::id())).to_string_lossy().replace('\\', "/");
+        let code = format!("export ROOT='{root}'\n{tools}\n{settings}\nbash -c {}", &script[start..end]);
+        let output = std::process::Command::new(bash).args(["-c", &code]).output().unwrap();
+        Some(String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr))
+    }
+
+    #[test]
+    fn a_container_is_dumped_with_its_own_user_and_database() {
+        let Some(text) = in_container("postgres", "PostgresCustom", "", "export POSTGRES_USER=app POSTGRES_DB=shop POSTGRES_PASSWORD=pw") else { return };
+        assert_eq!(text.trim(), "pg_dump -Fc shop user=app password=pw");
+        assert_eq!(in_container("postgres", "PostgresCustom", "", "").unwrap().trim(), "pg_dump -Fc postgres user=postgres password=");
+        assert_eq!(in_container("postgres", "PostgresCustom", "home-assistant", "").unwrap().trim(), "pg_dump -Fc home-assistant user=postgres password=");
+        let maria = in_container("mariadb", "MariaSqlGzip", "", "export MYSQL_ROOT_PASSWORD=pw MYSQL_DATABASE=shop").unwrap();
+        assert_eq!(maria.trim(), "mariadb-dump --single-transaction shop password=pw");
+        assert!(in_container("mariadb", "MariaSqlGzip", "", "").unwrap().contains("this container has no default database"));
+        assert_eq!(in_container("mongo", "MongoArchive", "", "").unwrap().trim(), "mongodump --archive --gzip");
+        let mongo = in_container("mongo", "MongoArchive", "shop", "export MONGO_INITDB_ROOT_USERNAME=root MONGO_INITDB_ROOT_PASSWORD=pw").unwrap();
+        assert!(mongo.contains("--username root --config") && mongo.contains("--db shop --archive") && !mongo.contains("pw"), "{mongo}");
     }
 
     #[test]

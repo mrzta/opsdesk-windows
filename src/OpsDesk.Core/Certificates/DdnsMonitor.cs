@@ -618,6 +618,19 @@ public sealed class DdnsSettingsStore
         return new DdnsSettings();
     }
 
+    private static readonly Lock Gate = new();
+
+    /// <summary>Changes what is stored now. A check takes a while, and what was added meanwhile must not be lost.</summary>
+    public void Update(Action<DdnsSettings> change)
+    {
+        lock (Gate)
+        {
+            DdnsSettings latest = Load();
+            change(latest);
+            Save(latest);
+        }
+    }
+
     public void Save(DdnsSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

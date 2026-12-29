@@ -87,8 +87,12 @@ public sealed class DomainExpiryService : IDisposable
                 }
             }));
 
-            settings.Snapshots = snapshots.Values.OrderBy(s => s.Domain, StringComparer.OrdinalIgnoreCase).ToList();
-            _store.Save(settings);
+            _store.Update(latest =>
+            {
+                // A domain that was removed during the check takes its result with it.
+                var tracked = latest.Domains.Select(d => DomainExpiryLogic.Normalize(d.Domain)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                latest.Snapshots = snapshots.Values.Where(s => tracked.Contains(DomainExpiryLogic.Normalize(s.Domain))).OrderBy(s => s.Domain, StringComparer.OrdinalIgnoreCase).ToList();
+            });
         }
         catch (Exception ex)
         {

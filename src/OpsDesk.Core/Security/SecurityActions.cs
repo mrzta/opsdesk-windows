@@ -37,6 +37,12 @@ public static class SecurityActions
     public static string RemoveKey(string user, string fingerprint, PrivilegeEscalationMode elevation) =>
         SecurityCore.Command("removeKey", elevation, new() { ["user"] = user, ["fingerprint"] = fingerprint });
 
+    /// <summary>True when a fix ends password sign-in for <paramref name="user"/>.</summary>
+    public static bool TurnsOffPasswords(string script, string user) =>
+        script.Contains("echo \"PasswordAuthentication no\"", StringComparison.Ordinal)
+        || script.Contains("echo \"KbdInteractiveAuthentication no\"", StringComparison.Ordinal)
+        || (user.Trim() == "root" && script.Contains("echo \"PermitRootLogin ", StringComparison.Ordinal));
+
     /// <summary>The steps to replace a key on these hosts, as numbered lines.</summary>
     public static string RotationSteps(IEnumerable<string> hosts) =>
         SecurityCore.Text("rotation", new() { ["hosts"] = new JsonArray(hosts.Select(host => (JsonNode?)host).ToArray()) });

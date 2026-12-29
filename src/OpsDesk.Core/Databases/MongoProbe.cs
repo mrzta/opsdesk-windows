@@ -180,7 +180,15 @@ public static class MongoProbe
             || database.IndexOfAny(['/', '.', '\\', ' ', '"', '$', '*', '<', '>', ':', '|', '?']) >= 0)
             throw new ArgumentException("Invalid MongoDB database name.", nameof(target));
         string dbLiteral = JsonSerializer.Serialize(database);
-        string javascript = Script.Replace("__OPSDESK_DB__", dbLiteral, StringComparison.Ordinal);
+        // Signs in with the account that the container was made with; its name and password are read in the container.
+        const string login = """
+            try {
+              const read = typeof process === "undefined" ? function (n) { return _getEnv(n); } : function (n) { return process.env[n]; };
+              if (read("MONGO_INITDB_ROOT_USERNAME")) db.getSiblingDB("admin").auth(read("MONGO_INITDB_ROOT_USERNAME"), read("MONGO_INITDB_ROOT_PASSWORD"));
+            } catch (error) { }
+
+            """;
+        string javascript = (target.Source == DatabaseSourceKind.Container ? login : "") + Script.Replace("__OPSDESK_DB__", dbLiteral, StringComparison.Ordinal);
         string connection = ConnectionArguments(target);
         string script = DatabaseText.Lf($"""
             M=mongosh

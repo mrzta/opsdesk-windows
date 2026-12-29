@@ -45,6 +45,52 @@ pub fn is_schedule(value: &str) -> bool {
     token(value, 80, |b| b.is_ascii_alphanumeric() || b" :*,.-/~".contains(&b))
 }
 
+/// The longest time in days between two runs of a systemd OnCalendar expression, as far as it can be told.
+pub fn schedule_days(schedule: &str) -> i64 {
+    const WEEK: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    let schedule = schedule.trim().to_ascii_lowercase();
+    let first = schedule.split_whitespace().next().unwrap_or("");
+    let day = |name: &str| WEEK.iter().position(|day| name.starts_with(day));
+    if day(first).is_some() {
+        let mut runs = [false; 7];
+        for part in first.split(',') {
+            let (from, to) = part.split_once("..").or(part.split_once('-')).unwrap_or((part, part));
+            if let (Some(from), Some(to)) = (day(from), day(to)) {
+                (0..7).map(|step| (from + step) % 7).take((to + 7 - from) % 7 + 1).for_each(|at| runs[at] = true);
+            }
+        }
+        // The longest row of days without a run, also over the end of the week.
+        let longest = (0..14).fold((0, 0), |(row, best), at| if runs[at % 7] { (0, best) } else { (row + 1, best.max(row + 1)) }).1;
+        return longest.min(6) + 1;
+    }
+    match first {
+        "weekly" => return 7,
+        "monthly" => return 31,
+        "quarterly" => return 92,
+        "semiannually" | "semi-annually" => return 184,
+        "yearly" | "annually" => return 366,
+        _ => {}
+    }
+    let date: Vec<&str> = first.split('-').collect();
+    match date[..] {
+        [_, month, _] if !month.contains('*') => 366,
+        [_, _, day] if !day.contains('*') => {
+            let step = day.split_once('/').and_then(|(_, step)| step.parse::<i64>().ok());
+            let mut fixed: Vec<i64> = day.split(',').filter_map(|day| day.parse().ok()).collect();
+            fixed.sort_unstable();
+            let gaps = fixed.windows(2).map(|pair| pair[1] - pair[0]);
+            let around = fixed.first().zip(fixed.last()).map_or(31, |(first, last)| first + 31 - last);
+            step.unwrap_or_else(|| gaps.chain([around]).max().unwrap_or(31)).clamp(1, 31)
+        }
+        _ => 1,
+    }
+}
+
+/// Days the way .NET writes a time span.
+pub fn days(count: i64) -> String {
+    format!("{count}.00:00:00")
+}
+
 pub fn is_snapshot(value: &str) -> bool {
     token(value, 64, |b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }

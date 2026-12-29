@@ -109,12 +109,16 @@ public sealed class AnsiTerminalBuffer : IDisposable
         }
     }
 
-    public IReadOnlyList<IReadOnlyList<TerminalSpan>> GetVisibleRowSpans(bool showCursor = false)
+    /// <summary>How many lines there are above the screen. A full-screen program has none.</summary>
+    public int HistoryLines { get { lock (_gate) return _disposed ? 0 : RustCore.TerminalHistory(_handle); } }
+
+    /// <param name="back">How many lines above the end the view is.</param>
+    public IReadOnlyList<IReadOnlyList<TerminalSpan>> GetVisibleRowSpans(bool showCursor = false, int back = 0)
     {
         lock (_gate)
         {
             if (_disposed) return [];
-            string json = RustCore.TerminalSpans(_handle, showCursor);
+            string json = RustCore.TerminalSpans(_handle, back, showCursor);
             try
             {
                 using JsonDocument document = JsonDocument.Parse(json);

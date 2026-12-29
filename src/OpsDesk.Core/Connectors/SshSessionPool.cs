@@ -14,6 +14,10 @@ public sealed record SshSessionInfo(
     int Reconnects,
     string? LastError);
 
+/// <summary>The connection was lost after a command had started. It may have finished on the server, so it is never sent again by itself.</summary>
+public sealed class CommandInterruptedException(Exception inner)
+    : Exception("The connection was lost while the command ran. It may still have finished on the server: check there before you run it again.", inner);
+
 /// <summary>
 /// Keeps one SSH connection per host (and any associated ProxyJump tunnel chain) and reuses it for short commands.
 /// A dropped connection is detected on use and silently re-established once before the caller sees an error.
@@ -150,7 +154,7 @@ public sealed class SshSessionPool : IDisposable
                     throw;
                 }
             }
-            catch (Exception ex) when (attempt == 0 && reused && IsConnectionFailure(ex) && !ct.IsCancellationRequested)
+            catch (Exception ex) when (MayRetry(attempt, reused, ex) && !ct.IsCancellationRequested)
             {
                 await InvalidateAsync(hostId, entry, slot, ex.Message);
             }
@@ -190,6 +194,10 @@ public sealed class SshSessionPool : IDisposable
         }
         finally { entry.Lock.Release(); }
     }
+
+    /// <summary>Only a session that turns out to be dead before anything ran is replaced quietly. A command that started is never repeated.</summary>
+    internal static bool MayRetry(int attempt, bool reused, Exception ex) =>
+        attempt == 0 && reused && ex is not CommandInterruptedException && IsConnectionFailure(ex);
 
     public static bool IsConnectionFailure(Exception ex) =>
         ex is SshConnectionException or SocketException or ObjectDisposedException or System.IO.IOException

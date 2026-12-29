@@ -32,6 +32,8 @@ public static class RedisProbe
             printf '%s\n' '@@OPSDESK_REDIS_BEGIN'
             timeout 10s sh -c 'for section in server clients memory stats replication persistence keyspace; do printf "@@OPSDESK_REDIS_SECTION|%s\n" "$section"; "$@" --raw -e INFO "$section" 2>&1 | head -c 32768; printf "\n"; done; printf "%s\n" "@@OPSDESK_REDIS_END"' probe "$C" {connection} 2>&1 | head -c 262144
             """);
+        if (target.Source == DatabaseSourceKind.Container)
+            script = "[ -z \"${REDIS_PASSWORD:-}\" ] || export REDISCLI_AUTH=\"$REDIS_PASSWORD\"\n" + script;
         return DatabaseTargets.Command(target, script, elevation);
     }
 

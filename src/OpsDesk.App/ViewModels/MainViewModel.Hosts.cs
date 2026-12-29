@@ -22,7 +22,8 @@ public sealed partial class MainViewModel
         HostConfig configSnapshot = hostVm.Config.Clone();
         const string marker = "===OPSDESK_EXIT:";
         string script = trackAsJob
-            ? RemoteActionCommands.StreamWrap(command) + $"\necho \"{marker}$?===\""
+            // In a shell of its own, so a command that ends with "exit" does not take the exit code with it.
+            ? RemoteActionCommands.StreamWrap($"(\n{command}\n)") + $"\necho \"{marker}$?===\""
             : command;
 
         string? lastLine = null;

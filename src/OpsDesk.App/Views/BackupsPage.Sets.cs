@@ -18,6 +18,47 @@ public sealed partial class BackupsPage
         RunButton.IsEnabled = RunMenu.Items.Count > 0;
     }
 
+    /// <summary>An app update does not reach the scripts that are already on servers, so say which ones have to be replaced.</summary>
+    private void RenderScriptBar(IReadOnlyList<BackupSet> sets)
+    {
+        List<BackupSet> old = sets.Where(set => set.NeedsScriptUpdate).ToList();
+        ScriptBar.IsOpen = old.Count > 0;
+        if (old.Count == 0) return;
+        ScriptBar.Title = old.Count == 1 ? $"The backup script of {old[0].Name} on {old[0].HostName} has to be updated" : $"The backup scripts of {old.Count} sets have to be updated";
+        ScriptBar.Message = "Scripts from before version 2.2.12 can delete backups: when they clean up, only the newest snapshot of the whole set stays for each day. Snapshots and passwords are not changed by the update.";
+    }
+
+    private void OnUpdateScriptsClick(object sender, RoutedEventArgs e) => UiSafe.Fire(UpdateScriptsAsync(), nameof(OnUpdateScriptsClick));
+
+    private async Task UpdateScriptsAsync()
+    {
+        List<BackupSet> old = Sets().Where(set => set.NeedsScriptUpdate).ToList();
+        foreach (BackupSet current in old)
+        {
+            BackupSet set = current.ForReinstall();
+            if (HostOf(set) is not { } host) continue;
+            if (BackupSets.Validate(set) is { Count: > 0 } errors)
+            {
+                ShowStatus($"{set.Name} needs a change first", string.Join(" ", errors) + " Use Edit on this set.", InfoBarSeverity.Warning);
+                continue;
+            }
+            if (!await ConfirmAsync($"Update the script of {set.Name} on {host.Name}?",
+                "This replaces the backup script and its schedule. Snapshots and passwords stay. If something does not work, the old script is kept.",
+                BackupSetCommands.BuildPreview(set), "Update")) return;
+            string script = BackupSetCommands.BuildInstallScript(set, null, host.Config.ElevationMode, installTool: true, preserveExistingCredentials: true);
+            CommandExecutionResult? done = await RunAsync(set, "Update the script of " + set.Name, script, 600, elevate: false);
+            if (done is null) return;
+            Log(set, $"Updated the backup script of {set.Name}", done.Success, done.ExitCode);
+            if (!done.Success)
+            {
+                ShowStatus($"The script of {set.Name} was not updated", "The update stopped with an error, so nothing was changed. Fix the cause and try again.", InfoBarSeverity.Error);
+                return;
+            }
+            App.BackupSets.Upsert(set);
+        }
+        await RefreshAsync();
+    }
+
     private void RenderSets(IReadOnlyList<BackupSet> sets)
     {
         SetsPanel.Children.Clear();
@@ -136,6 +177,7 @@ public sealed partial class BackupsPage
         if (result is null) return;
 
         BackupSet set = result.Set;
+        set.ScriptRevision = BackupSetCommands.ScriptRevision;
         if (!await ConfirmAsync($"Install “{set.Name}” on {host.Name}?",
             "This installs the backup job and its schedule. Passwords go into files that only root can read; they are never logged.",
             BackupSetCommands.BuildPreview(set), "Install")) return;
@@ -255,7 +297,7 @@ public sealed partial class BackupsPage
 
     private async Task RemoveRepositoryAsync(BackupSet set, BackupRepository repo)
     {
-        BackupSet changed = set.Copy();
+        BackupSet changed = set.ForReinstall();
         changed.Repositories = set.Repositories.Where(r => r.Id != repo.Id).ToList();
         if (HostOf(set) is not { } host)
         {

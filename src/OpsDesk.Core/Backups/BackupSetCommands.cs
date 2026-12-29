@@ -11,6 +11,9 @@ public sealed record RepositoryCredentials(string Password, string AccessKey = "
 public static class BackupSetCommands
 {
 
+    /// <summary>The version of the scripts that this version of OpsDesk installs.</summary>
+    public static int ScriptRevision { get; } = int.Parse(BackupCore.Text("scriptRevision", []), System.Globalization.CultureInfo.InvariantCulture);
+
     private static JsonObject For(BackupSet set)
     {
         ArgumentNullException.ThrowIfNull(set);
@@ -44,6 +47,14 @@ public static class BackupSetCommands
         JsonObject args = For(set);
         args["source"] = BackupCore.Node(source);
         return BackupCore.Get("dumps", args, BackupCoreJson.Default.IReadOnlyListDumpPipeline);
+    }
+
+    /// <summary>What the borg archives of a source start with; the time follows.</summary>
+    public static string ArchivePrefix(BackupSet set, BackupSource source)
+    {
+        JsonObject args = For(set);
+        args["source"] = BackupCore.Node(source);
+        return BackupCore.Text("archivePrefix", args);
     }
 
     /// <summary>True when this source is streamed through stdin rather than backed up as a path.</summary>
@@ -140,7 +151,19 @@ public sealed record BackupSnapshot(
     long? SizeBytes = null,
     long? FilesNew = null,
     long? FilesChanged = null,
-    long? DataAdded = null)
+    long? DataAdded = null,
+    IReadOnlyList<string>? Paths = null)
 {
-    public string ShortId => Id.Length > 8 ? Id[..8] : Id;
+    /// <summary>restic ids are shortened like restic does. A borg archive has a name, and its start is the same for all.</summary>
+    public string ShortId => Id.Length > 8 && Id.All(char.IsAsciiHexDigit) ? Id[..8] : Id;
+
+    /// <summary>True when this snapshot holds the data of <paramref name="source"/>.</summary>
+    public bool Holds(BackupSource source, BackupSet set)
+    {
+        // <set>-<source>-20261201T023000Z
+        if (set.Engine == BackupEngine.Borg) return BackupSetCommands.ArchivePrefix(set, source) is var prefix && Id.StartsWith(prefix, StringComparison.Ordinal) && Id.Length == prefix.Length + 16;
+        if (Paths is not { Count: > 0 } paths) return false;
+        if (BackupSetCommands.IsStreamed(source)) return BackupSetCommands.DumpPipelines(source, set).Any(dump => paths.Contains("/" + dump.FileName));
+        return source.Kind == BackupSourceKind.Volume ? paths.Any(path => path.Contains($"/{source.Volume}/", StringComparison.Ordinal)) : paths.Contains(source.Path);
+    }
 }

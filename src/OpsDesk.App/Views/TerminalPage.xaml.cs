@@ -29,8 +29,18 @@ public sealed partial class TerminalPage : Page
         public TabViewItem? TabItem { get; set; }
         public ContentControl FocusHost { get; }
         public Grid RootGrid { get; }
-        private readonly ScrollViewer _scroll;
         private readonly RichTextBlock _richText;
+        private readonly Microsoft.UI.Xaml.Controls.Primitives.ScrollBar _scrollBar;
+        private readonly DispatcherTimer _resizeTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+        private readonly TaskCompletionSource _measured = new();
+        private const double Edge = 12;
+        private double _cellWidth = 7.8, _lineHeight = 16;
+        /// <summary>How many lines above the end the view is. 0 follows the output.</summary>
+        private int _back;
+        private int _history;
+        private bool _drawing;
+        private string _find = string.Empty;
+        private int _findLine = -1;
         private readonly TextBlock _statusText;
         private readonly TextBlock _dimText;
         private readonly Button _reconnectBtn;
@@ -67,29 +77,49 @@ public sealed partial class TerminalPage : Page
                 TextWrapping = TextWrapping.NoWrap
             };
 
-            _scroll = new ScrollViewer
+            _richText.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            MeasureFont();
+            _scrollBar = new Microsoft.UI.Xaml.Controls.Primitives.ScrollBar
             {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(12),
-                Content = _richText
+                Orientation = Orientation.Vertical,
+                IndicatorMode = Microsoft.UI.Xaml.Controls.Primitives.ScrollingIndicatorMode.MouseIndicator,
+                Visibility = Visibility.Collapsed,
+                SmallChange = 1
             };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scrollBar, "Earlier output");
+            _scrollBar.ValueChanged += (_, e) => { if (!_drawing) ScrollTo(_history - (int)Math.Round(e.NewValue)); };
+
+            var screen = new Grid();
+            screen.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            screen.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            screen.Children.Add(new Border { Padding = new Thickness(Edge, Edge, 0, Edge), Child = _richText });
+            Grid.SetColumn(_scrollBar, 1);
+            screen.Children.Add(_scrollBar);
 
             FocusHost = new ContentControl
             {
                 IsTabStop = true,
-                UseSystemFocusVisuals = true,
+                // The cursor is only drawn with the focus, so it shows where typing goes.
+                UseSystemFocusVisuals = false,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalContentAlignment = VerticalAlignment.Stretch,
-                Content = _scroll
+                Content = screen
             };
+            // Also when the text or a control in the tab has handled the wheel already.
+            FocusHost.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(OnWheel), handledEventsToo: true);
             FocusHost.PointerPressed += (_, _) => FocusHost.Focus(FocusState.Pointer);
             FocusHost.Tag = FocusTag;
             FocusHost.PreviewKeyDown += OnPreviewKeyDown;
             FocusHost.CharacterReceived += OnCharacterReceived;
-            FocusHost.SizeChanged += OnViewportSizeChanged;
+            FocusHost.SizeChanged += (_, _) =>
+            {
+                // The first size is used at once; while a window edge is dragged only the last one counts.
+                if (_measured.Task.IsCompleted) { _resizeTimer.Stop(); _resizeTimer.Start(); }
+                else FitToViewport();
+            };
+            _resizeTimer.Tick += (_, _) => { _resizeTimer.Stop(); FitToViewport(); };
             FocusHost.GotFocus += (_, _) =>
             {
                 LastFocused = this;
@@ -104,11 +134,11 @@ public sealed partial class TerminalPage : Page
             copyItem.Click += (_, _) => CopySelectionOrScreen();
             var pasteItem = new MenuFlyoutItem { Text = "Paste" };
             pasteItem.Click += (_, _) => UiSafe.Fire(PasteFromClipboardAsync(), nameof(PasteFromClipboardAsync));
-            var scrollbackItem = new MenuFlyoutItem { Text = "View scrollback…" };
+            var scrollbackItem = new MenuFlyoutItem { Text = "All output as text…" };
             scrollbackItem.Click += (_, _) => UiSafe.Fire(ShowScrollbackAsync(), nameof(ShowScrollbackAsync));
-            var urlsItem = new MenuFlyoutItem { Text = "Open URLs on screen…" };
+            var urlsItem = new MenuFlyoutItem { Text = "Links on screen…" };
             urlsItem.Click += (_, _) => UiSafe.Fire(ShowUrlsAsync(), nameof(ShowUrlsAsync));
-            var transcriptItem = new MenuFlyoutItem { Text = "Save transcript…" };
+            var transcriptItem = new MenuFlyoutItem { Text = "Save the output…" };
             transcriptItem.Click += (_, _) => UiSafe.Fire(SaveTranscriptAsync(), nameof(SaveTranscriptAsync));
             menu.Items.Add(copyItem);
             menu.Items.Add(pasteItem);
@@ -124,10 +154,12 @@ public sealed partial class TerminalPage : Page
                 BorderBrush = ThemeBrushes.Get("CardStrokeColorDefaultBrush"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
+                // The terminal is dark in the light theme too, and its scroll bar has to be visible on it.
+                RequestedTheme = ElementTheme.Dark,
                 Child = FocusHost
             };
 
-            _statusText = PageKit.Text("● CONNECTING…", 11, true, PageKit.Warn);
+            _statusText = PageKit.Text("● Connecting…", 11, true, PageKit.Warn);
             _dimText = PageKit.Text("100×30", 11, false, PageKit.Muted);
             _reconnectBtn = new Button { Content = "Reconnect", FontSize = 11, Padding = new Thickness(8, 3, 8, 3) };
             _reconnectBtn.Click += (_, _) => UiSafe.Fire(ConnectAsync(), "TerminalReconnect");
@@ -216,11 +248,15 @@ public sealed partial class TerminalPage : Page
 
             _session?.Dispose();
             _session = null;
-            SetStatus("● CONNECTING…", PageKit.Warn);
-            ShowBannerLine($"Connecting SSH PTY ({_lastCols}×{_lastRows}) to {Host.Username}@{Host.Hostname}…");
+            _back = 0;
+            SetStatus("● Connecting…", PageKit.Warn);
+            ShowBannerLine($"Connecting to {Host.Username}@{Host.Hostname}…");
 
             try
             {
+                // Connect with the real size, so the first output is not made for a window that does not exist.
+                await Task.WhenAny(_measured.Task, Task.Delay(TimeSpan.FromSeconds(1), ct));
+                ct.ThrowIfCancellationRequested();
                 PtySession s = await PtySession.OpenAsync(Host, App.Ssh.OpenSessionAsync, _lastCols, _lastRows, ct);
                 if (ct.IsCancellationRequested)
                 {
@@ -251,6 +287,7 @@ public sealed partial class TerminalPage : Page
 
         public void SendCommandText(string text)
         {
+            ScrollTo(0);
             _session?.SendText(text);
             FocusHost.Focus(FocusState.Programmatic);
         }
@@ -269,19 +306,87 @@ public sealed partial class TerminalPage : Page
             _statusText.Foreground = brush;
         }
 
-        private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e)
+        /// <summary>The size of one character in the font and size that are really used.</summary>
+        private void MeasureFont()
         {
-            double w = Math.Max(120, e.NewSize.Width - 28);
-            double h = Math.Max(80, e.NewSize.Height - 28);
-            int cols = Math.Clamp((int)(w / 7.8), 40, 260);
-            int rows = Math.Clamp((int)(h / 18.0), 10, 100);
-            if (cols == _lastCols && rows == _lastRows) return;
-            _lastCols = cols;
-            _lastRows = rows;
-            _dimText.Text = $"{cols}×{rows}";
-            _session?.Resize(cols, rows);
-            _dirty = true;
+            const int count = 100;
+            var probe = new TextBlock { FontFamily = _richText.FontFamily, FontSize = _richText.FontSize, Text = new string('M', count) };
+            probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (probe.DesiredSize.Width < count) return;
+            _cellWidth = probe.DesiredSize.Width / count;
+            _lineHeight = Math.Ceiling(probe.DesiredSize.Height);
+            _richText.LineHeight = _lineHeight;
         }
+
+        /// <summary>As many lines and columns as fit, for the screen here and for the shell on the server.</summary>
+        private void FitToViewport()
+        {
+            if (FocusHost.ActualWidth < 1 || FocusHost.ActualHeight < 1) return;
+            // The scroll bar has its own column, also while there is nothing to scroll: the width must not jump.
+            int cols = Math.Clamp((int)((FocusHost.ActualWidth - Edge - 16) / _cellWidth), 20, 400);
+            int rows = Math.Clamp((int)((FocusHost.ActualHeight - 2 * Edge) / _lineHeight), 4, 200);
+            if (cols != _lastCols || rows != _lastRows)
+            {
+                _lastCols = cols;
+                _lastRows = rows;
+                _session?.Resize(cols, rows);
+                _dirty = true;
+            }
+            _dimText.Text = $"{cols}×{rows}" + (Math.Abs(_richText.FontSize - OpsDesk.Core.Storage.UiSettings.DefaultTerminalFontSize) > 0.01 ? $" · {_richText.FontSize:0.#} pt" : "");
+            _measured.TrySetResult();
+        }
+
+        // ---- Earlier output ----
+
+        private void ScrollTo(int back)
+        {
+            back = Math.Clamp(back, 0, _session?.Buffer.HistoryLines ?? 0);
+            if (back == _back) return;
+            _back = back;
+            RenderScreen();
+        }
+
+        private void OnWheel(object sender, PointerRoutedEventArgs e)
+        {
+            if (_session is not { } session) return;
+            int delta = e.GetCurrentPoint(FocusHost).Properties.MouseWheelDelta;
+            if (delta == 0) return;
+            e.Handled = true;
+            if (IsKeyDown(VirtualKey.Control)) { ZoomFont(delta > 0 ? 1 : -1); return; }
+            int lines = Math.Max(1, Math.Abs(delta) * 3 / 120);
+            if (session.Buffer.IsAlternateScreen)
+            {
+                // less, man and vim have no history here; like other terminals, the wheel moves inside the program.
+                for (int i = 0; i < lines; i++) session.SendKey(delta > 0 ? PtyKey.Up : PtyKey.Down);
+                return;
+            }
+            ScrollTo(_back + (delta > 0 ? lines : -lines));
+        }
+
+        // ---- Find ----
+
+        /// <summary>Marks the text and shows the last match, or the next one up or down. Returns which match is shown, and of how many lines.</summary>
+        public (int Shown, int Total) Find(string text, int direction)
+        {
+            if (_find != text) { _find = text; _findLine = -1; }
+            if (_session is not { } session || text.Length == 0) { RenderScreen(); return (0, 0); }
+            IReadOnlyList<int> lines = session.Buffer.Search(text).LineIndices;
+            if (lines.Count == 0) { RenderScreen(); return (0, 0); }
+            int index = _findLine < 0 ? lines.Count - 1
+                : direction < 0 ? lines.ToList().FindLastIndex(line => line < _findLine)
+                : direction > 0 ? lines.ToList().FindIndex(line => line > _findLine)
+                : lines.ToList().FindIndex(line => line >= _findLine);
+            if (index < 0) index = direction < 0 ? lines.Count - 1 : 0;
+            _findLine = lines[index];
+            // The match in the middle of the screen, as far as there is output above and below it.
+            int history = session.Buffer.HistoryLines;
+            _back = Math.Clamp(history - _findLine + _lastRows / 2, 0, history);
+            if (_findLine >= history && _back < _lastRows / 2) _back = 0;
+            RenderScreen();
+            return (index + 1, lines.Count);
+        }
+
+        public Action? FindRequested { get; set; }
 
         private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
@@ -289,6 +394,21 @@ public sealed partial class TerminalPage : Page
 
             bool ctrl = IsKeyDown(VirtualKey.Control);
             bool shift = IsKeyDown(VirtualKey.Shift);
+
+            if (ctrl && shift && e.Key == VirtualKey.F)
+            {
+                e.Handled = true;
+                FindRequested?.Invoke();
+                return;
+            }
+            if (shift && !ctrl && e.Key is VirtualKey.PageUp or VirtualKey.PageDown && !_session.Buffer.IsAlternateScreen)
+            {
+                e.Handled = true;
+                ScrollTo(_back + (e.Key == VirtualKey.PageUp ? _lastRows - 1 : 1 - _lastRows));
+                return;
+            }
+            // Whoever types wants to see what happens. Copying from further up must not lose the place.
+            if (!(ctrl && shift) && e.Key is not (VirtualKey.Shift or VirtualKey.Control or VirtualKey.Menu or VirtualKey.LeftWindows or VirtualKey.RightWindows)) ScrollTo(0);
 
             if (ctrl && shift && e.Key == VirtualKey.V)
             {
@@ -464,7 +584,7 @@ public sealed partial class TerminalPage : Page
 
             var dialog = new ContentDialog
             {
-                Title = $"Scrollback · {Host.Name}",
+                Title = $"Output · {Host.Name}",
                 Content = panel,
                 PrimaryButtonText = "Copy all",
                 CloseButtonText = "Close",
@@ -508,20 +628,26 @@ public sealed partial class TerminalPage : Page
 
         private void ZoomFont(double delta)
         {
-            double next = OpsDesk.Core.Storage.UiSettings.ClampFontSize(_richText.FontSize + delta);
-            _richText.FontSize = next;
-            App.UiSettings.Settings.TerminalFontSize = next;
+            SetFontSize(OpsDesk.Core.Storage.UiSettings.ClampFontSize(_richText.FontSize + delta));
+        }
+
+        private void SetFontSize(double size)
+        {
+            _richText.FontSize = size;
+            App.UiSettings.Settings.TerminalFontSize = size;
             ScheduleZoomSave();
-            _dimText.Text = $"{_lastCols}×{_lastRows} · {_richText.FontSize:0.#}pt";
+            MeasureFont();
+            FitToViewport();
         }
 
         private void ResetZoom()
         {
-            _richText.FontSize = OpsDesk.Core.Storage.UiSettings.DefaultTerminalFontSize;
-            App.UiSettings.Settings.TerminalFontSize = _richText.FontSize;
-            ScheduleZoomSave();
-            _dimText.Text = $"{_lastCols}×{_lastRows} · {_richText.FontSize:0.#}pt";
+            SetFontSize(OpsDesk.Core.Storage.UiSettings.DefaultTerminalFontSize);
         }
+
+        public void ShowUrls() => UiSafe.Fire(ShowUrlsAsync(), nameof(ShowUrls));
+
+        public void SaveTranscript() => UiSafe.Fire(SaveTranscriptAsync(), nameof(SaveTranscript));
 
         private async Task ShowUrlsAsync()
         {
@@ -531,7 +657,7 @@ public sealed partial class TerminalPage : Page
             var panel = new StackPanel { Spacing = 6 };
             if (urls.Count == 0)
             {
-                panel.Children.Add(PageKit.Text("No URLs on screen.", 12, fg: PageKit.Muted));
+                panel.Children.Add(PageKit.Text("There are no links in the output.", 12, fg: PageKit.Muted));
             }
             else
             {
@@ -549,7 +675,7 @@ public sealed partial class TerminalPage : Page
             }
             var dialog = new ContentDialog
             {
-                Title = $"URLs · {Host.Name}",
+                Title = $"Links · {Host.Name}",
                 Content = new ScrollViewer { Content = panel, MaxHeight = 420 },
                 CloseButtonText = "Close",
                 XamlRoot = FocusHost.XamlRoot
@@ -578,7 +704,18 @@ public sealed partial class TerminalPage : Page
         private void RenderScreen()
         {
             if (_session is null) return;
-            IReadOnlyList<IReadOnlyList<TerminalSpan>> rows = _session.Buffer.GetVisibleRowSpans(showCursor: FocusHost.FocusState != FocusState.Unfocused);
+            int history = _session.Buffer.HistoryLines;
+            // New output below must not move what someone is reading further up.
+            if (_back > 0 && history > _history) _back += history - _history;
+            _back = Math.Clamp(_back, 0, history);
+            _history = history;
+            _drawing = true;
+            _scrollBar.Maximum = history;
+            _scrollBar.ViewportSize = _scrollBar.LargeChange = _lastRows;
+            _scrollBar.Value = history - _back;
+            _drawing = false;
+            _scrollBar.Visibility = history > 0 ? Visibility.Visible : Visibility.Collapsed;
+            IReadOnlyList<IReadOnlyList<TerminalSpan>> rows = _session.Buffer.GetVisibleRowSpans(showCursor: FocusHost.FocusState != FocusState.Unfocused, _back);
 
             _richText.Blocks.Clear();
             _richText.TextHighlighters.Clear();
@@ -587,9 +724,16 @@ public sealed partial class TerminalPage : Page
             // One paragraph with LineBreaks keeps text offsets predictable for the background highlighters.
             var p = new Paragraph { Margin = new Thickness(0) };
             int offset = 0;
+            TextHighlighter? found = _find.Length == 0 ? null : new TextHighlighter { Background = GetBrush(0xFACC15), Foreground = GetBrush(0x0D1117) };
             for (int i = 0; i < rows.Count; i++)
             {
                 IReadOnlyList<TerminalSpan> row = rows[i];
+                if (found is not null && row.Count > 0)
+                {
+                    string line = string.Concat(row.Select(span => span.Text));
+                    for (int at = line.IndexOf(_find, StringComparison.OrdinalIgnoreCase); at >= 0; at = line.IndexOf(_find, at + _find.Length, StringComparison.OrdinalIgnoreCase))
+                        found.Ranges.Add(new TextRange { StartIndex = offset + at, Length = _find.Length });
+                }
                 if (row.Count == 0)
                 {
                     p.Inlines.Add(new Run { Text = " " });
@@ -638,6 +782,7 @@ public sealed partial class TerminalPage : Page
 
             foreach (TextHighlighter hl in highlights.Values)
                 _richText.TextHighlighters.Add(hl);
+            if (found is { Ranges.Count: > 0 }) _richText.TextHighlighters.Add(found);
         }
 
         private SolidColorBrush GetBrush(uint rgb)
@@ -658,6 +803,7 @@ public sealed partial class TerminalPage : Page
         {
             if (ReferenceEquals(LastFocused, this)) LastFocused = null;
             _renderTimer.Stop();
+            _resizeTimer.Stop();
             FlushZoomSave();
             _connectCts?.Cancel();
             _connectCts?.Dispose();
@@ -708,7 +854,7 @@ public sealed partial class TerminalPage : Page
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ToolTipService.SetToolTip(
-            ExternalTerminalButton,
+            ExternalTerminalItem,
             ExternalTerminalLauncher.IsWindowsTerminalAvailable()
                 ? "Open an SSH session to the selected host in Windows Terminal"
                 : "Windows Terminal not found; opens ssh.exe in a console window instead");
@@ -745,7 +891,10 @@ public sealed partial class TerminalPage : Page
             OpenTabForHost(defaultHost.Config);
         }
 
-        PageKit.PopulateContextNav(ContextNavHost, "terminal", XamlRoot, PageKit.SelectedHost(HostPicker)?.Id ?? ActivePane()?.Host.Id);
+        // Only what is missing: links to other pages would take lines away from the terminal.
+        ContextNavHost.Children.Clear();
+        if (PageKit.BuildPrerequisiteBanner("terminal", XamlRoot, PageKit.SelectedHost(HostPicker)?.Id ?? ActivePane()?.Host.Id) is { } missing) ContextNavHost.Children.Add(missing);
+        ContextNavHost.Visibility = ContextNavHost.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         RestoreSplitPane();
     }
 
@@ -780,6 +929,7 @@ public sealed partial class TerminalPage : Page
                 if (ctrl.TabItem is not null && !string.IsNullOrWhiteSpace(title))
                     ctrl.TabItem.Header = $"{ctrl.Host.Name} — {title}";
             };
+            tab.FindRequested = OpenFind;
             TerminalTabs.TabItems.Add(tvi);
             if (_selectedTabId == tab.TabId) toSelect = tvi;
         }
@@ -804,6 +954,7 @@ public sealed partial class TerminalPage : Page
             if (ctrl.TabItem is not null && !string.IsNullOrWhiteSpace(title))
                 ctrl.TabItem.Header = $"{ctrl.Host.Name} — {title}";
         };
+        pane.FindRequested = OpenFind;
         ActiveTabs.Add(pane);
         TerminalTabs.TabItems.Add(tvi);
         TerminalTabs.SelectedItem = tvi;
@@ -881,6 +1032,7 @@ public sealed partial class TerminalPage : Page
         RightPaneMount.Children.Clear();
         if (_splitPane is not null)
         {
+            _splitPane.FindRequested = OpenFind;
             RightPaneMount.Children.Add(_splitPane.RootGrid);
             SplitTitleText.Text = $"Split · {_splitPane.Host.Name}";
             RightSplitContainer.Visibility = Visibility.Visible;
@@ -945,6 +1097,10 @@ public sealed partial class TerminalPage : Page
                 flyout.Items.Add(mItem);
             }
         }
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        var manage = new MenuFlyoutItem { Text = "Manage snippets…" };
+        manage.Click += OnManageSnippetsClick;
+        flyout.Items.Add(manage);
         flyout.ShowAt(SnippetsButton);
     }
 
@@ -964,18 +1120,49 @@ public sealed partial class TerminalPage : Page
     private async Task OnManageSnippetsClickCore(object sender, RoutedEventArgs e) =>
         await SnippetRunner.ShowManageDialogAsync(XamlRoot);
 
+    private void OpenFind()
+    {
+        FindToggle.IsChecked = true;
+        OnFindToggleClick(FindToggle, new RoutedEventArgs());
+    }
+
     private void OnFindToggleClick(object sender, RoutedEventArgs e)
     {
         FindBar.Visibility = FindToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (FindBar.Visibility == Visibility.Visible)
+        {
             FindBox.Focus(FocusState.Programmatic);
+            FindBox.SelectAll();
+        }
         UpdateFindMatches();
     }
+
+    private void OnFindPreviousClick(object sender, RoutedEventArgs e) => UpdateFindMatches(-1);
+
+    private void OnFindNextClick(object sender, RoutedEventArgs e) => UpdateFindMatches(1);
+
+    private void OnFindKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape) { e.Handled = true; OnCloseFindClick(sender, e); }
+        else if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            // The newest match is shown first, so Enter goes on to older ones.
+            bool shift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & CoreVirtualKeyStates.Down) != 0;
+            UpdateFindMatches(shift ? 1 : -1);
+        }
+    }
+
+    private void OnLinksClick(object sender, RoutedEventArgs e) => ActivePane()?.ShowUrls();
+
+    private void OnSaveTranscriptClick(object sender, RoutedEventArgs e) => ActivePane()?.SaveTranscript();
 
     private void OnCloseFindClick(object sender, RoutedEventArgs e)
     {
         FindToggle.IsChecked = false;
         FindBar.Visibility = Visibility.Collapsed;
+        ActivePane()?.Find("", 0);
+        ActivePane()?.FocusHost.Focus(FocusState.Programmatic);
     }
 
     private void OnViewScrollbackClick(object sender, RoutedEventArgs e)
@@ -991,19 +1178,14 @@ public sealed partial class TerminalPage : Page
 
     private void OnFindTextChanged(object sender, TextChangedEventArgs e) => UpdateFindMatches();
 
-    private void UpdateFindMatches()
+    private void UpdateFindMatches(int direction = 0)
     {
         if (FindBar.Visibility != Visibility.Visible) return;
         string q = FindBox.Text;
         TerminalPaneControl? pane = ActivePane();
-        if (pane?.Session is null || string.IsNullOrEmpty(q))
-        {
-            FindCountText.Text = string.IsNullOrEmpty(q) ? string.Empty : "0 matches";
-            return;
-        }
-
-        (int count, IReadOnlyList<int> lines) = pane.Session.Buffer.Search(q);
-        FindCountText.Text = $"{count} match(es) across {lines.Count} line(s)";
+        if (pane is null) { FindCountText.Text = ""; return; }
+        (int shown, int total) = pane.Find(q, direction);
+        FindCountText.Text = q.Length == 0 ? "" : total == 0 ? "Not found" : $"Line {shown} of {total}";
     }
 
     private void ShowBanner(string message, InfoBarSeverity severity)

@@ -8,6 +8,17 @@ namespace OpsDesk.Core.Tests;
 /// <summary>The rules are tested in Rust. These tests check that every result reaches C# complete.</summary>
 public class SecurityCoreTests
 {
+    [Fact]
+    public void Fixes_that_end_password_sign_in_are_recognised()
+    {
+        SecurityReport report = SecurityScan.Read("root=1\npriv=1\npkgmgr=apt\nsshd_permitrootlogin=yes\nsshd_passwordauthentication=yes\nsshd_maxauthtries=6\n##END", "", DateTimeOffset.UtcNow)!;
+        Remediation Fix(string id) => report.Findings.Single(f => f.Id == id).Fixes[0];
+        Assert.True(SecurityActions.TurnsOffPasswords(Fix("ssh-password").Script, "admin"));
+        Assert.True(SecurityActions.TurnsOffPasswords(Fix("ssh-root").Script, "root"));
+        Assert.False(SecurityActions.TurnsOffPasswords(Fix("ssh-root").Script, "admin"));
+        Assert.False(SecurityActions.TurnsOffPasswords(Fix("ssh-tries").Script, "root"));
+    }
+
     private const string Nonce = "0a1b2c3d";
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 

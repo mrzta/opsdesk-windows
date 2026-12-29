@@ -126,7 +126,8 @@ public sealed partial class BackupsPage
             var text = new StackPanel { Spacing = 1 };
             text.Children.Add(PageKit.Text(snapshot.Time.ToLocalTime().ToString("ddd d MMM yyyy, HH:mm"), 13, true, wrap: false));
             string size = snapshot.SizeBytes is { } bytes ? " · " + PageKit.Bytes(bytes) : "";
-            text.Children.Add(Trimmed($"{snapshot.ShortId}{size}{(snapshot.Tags.Count > 0 ? " · " + string.Join(", ", snapshot.Tags) : "")}", 12));
+            string what = string.Join(", ", snapshot.Paths is { Count: > 0 } paths ? paths : snapshot.Tags);
+            text.Children.Add(Trimmed($"{snapshot.ShortId}{size}{(what.Length > 0 ? " · " + what : "")}", 12));
 
             var menu = new MenuFlyout();
             Add(menu, "Restore…", () => RestoreSnapshot(snapshot));
@@ -247,6 +248,8 @@ public sealed partial class BackupsPage
         FillRestoreForm(Sets(), place.Set);
         int index = place.Set.Repositories.FindIndex(r => r.Id == place.Repo.Id);
         if (index >= 0) RestoreRepoCombo.SelectedIndex = index;
+        int source = RestoreSourceCombo.Items.ToList().FindIndex(i => (i as ComboBoxItem)?.Tag is BackupSource s && snapshot.Holds(s, place.Set));
+        if (source >= 0) RestoreSourceCombo.SelectedIndex = source;
         RestoreSnapshotBox.Text = snapshot.Id;
         _filling = false;
         Tabs.SelectedItem = RestoreTab;

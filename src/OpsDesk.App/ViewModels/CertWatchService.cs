@@ -23,6 +23,22 @@ public sealed class CertWatchService
         lock (_lock) return _results.Values.ToList();
     }
 
+    /// <summary>What the page has just seen. Without it a renewed certificate would be reported as expiring until the next round.</summary>
+    public void Report(CertTarget t, CertInfo info, int warnDays)
+    {
+        lock (_lock) _results = new(_results) { [t.Id] = new(t.Id, t.Host, t.Port, info.DaysLeft, info.State(warnDays), DateTimeOffset.UtcNow) };
+    }
+
+    /// <summary>The certificate is not watched any more.</summary>
+    public void Forget(Guid targetId)
+    {
+        lock (_lock)
+        {
+            _results = new(_results);
+            _results.Remove(targetId);
+        }
+    }
+
     public void Start()
     {
         if (_started) return;

@@ -198,7 +198,7 @@ public sealed partial class BackupsPage : Page
 
     private void BuildItems()
     {
-        _items = [.. BackupCoverage.Build(Sets(), _hosts.Values.SelectMany(Detected), id => App.BackupSets.Get(id)?.LastRunUtc)];
+        _items = [.. BackupCoverage.Build(Sets(), _hosts.Values.SelectMany(Detected), App.BackupSets.LastBackupUtc)];
         Render();
     }
 
@@ -236,7 +236,9 @@ public sealed partial class BackupsPage : Page
                 DbKind.Mongo => BackupSourceKind.Mongo,
                 _ => BackupSourceKind.Sqlite
             };
-            yield return new(id, name, db.Name, kind, null, db.ContainerId ?? "", db.Database ?? "", db.FilePath ?? "", Cache: db.Kind == DbKind.Redis);
+            // By name: an update of the stack makes a new container with a new id.
+            string container = db.Source == DatabaseSourceKind.Container ? db.Name : "";
+            yield return new(id, name, db.Name, kind, null, container, db.Database ?? "", db.FilePath ?? "", Cache: db.Kind == DbKind.Redis);
         }
 
         if (data.Error.Length == 0) yield return new(id, name, "host-config", BackupSourceKind.HostConfig, null);
@@ -256,6 +258,7 @@ public sealed partial class BackupsPage : Page
         RenderFilters();
         RenderRows();
         RenderSets(sets);
+        RenderScriptBar(sets);
         RenderAdoptions();
         RenderLegacy();
         FillSnapshotPicker(sets);

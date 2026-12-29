@@ -23,6 +23,21 @@ public class SshSessionPoolTests
     }
 
     [Fact]
+    public void A_command_that_started_is_never_sent_again()
+    {
+        var dropped = new SshConnectionException("An established connection was aborted by the server.");
+        Assert.True(SshSessionPool.MayRetry(0, reused: true, dropped));
+        Assert.False(SshSessionPool.MayRetry(1, reused: true, dropped));
+        Assert.False(SshSessionPool.MayRetry(0, reused: false, dropped));
+
+        var interrupted = new CommandInterruptedException(dropped);
+        Assert.False(SshSessionPool.MayRetry(0, reused: true, interrupted));
+        // The dead session is still thrown away, and the user is told what is known.
+        Assert.True(SshSessionPool.IsConnectionFailure(interrupted));
+        Assert.Contains("may still have finished", OpsDesk.Core.Fleet.Reachability.Explain(interrupted.Message));
+    }
+
+    [Fact]
     public void Unknown_host_has_no_session()
     {
         using var pool = new SshSessionPool();

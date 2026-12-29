@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::rules::is_snapshot_path;
+use super::rules::{days, is_snapshot_path, schedule_days};
 use super::{Failure, Result, items, text_of};
 use crate::text::{cut, float, has_control, integer, ordinal, same, size, starts};
 use crate::time::Moment;
@@ -24,11 +24,16 @@ fn unix(value: &str) -> Option<String> {
 }
 
 fn timers(output: &str) -> Vec<Value> {
+    let calendars: Vec<Vec<&str>> = rows(output).filter_map(|line| fields(line, "@@CALENDAR|", 2)).collect();
+    let every = |timer: &str| {
+        let calendar = calendars.iter().find(|f| f[0] == timer && !f[1].trim().is_empty())?;
+        Some(days(schedule_days(calendar[1])))
+    };
     let timer = |f: Vec<&str>| {
         json!({
             "timer": f[0], "service": f[1], "active": f[2] == "active", "next": unix(f[3]), "lastRun": unix(f[4]), "result": f[5],
             "exitStatus": integer(f[6]).and_then(|exit| i32::try_from(exit).ok()).unwrap_or(0),
-            "running": matches!(f[7], "active" | "activating"), "description": f[8].trim(),
+            "running": matches!(f[7], "active" | "activating"), "description": f[8].trim(), "every": every(f[0]),
         })
     };
     rows(output).filter_map(|line| fields(line, "@@TIMER|", 9)).map(timer).collect()
@@ -120,13 +125,25 @@ pub fn snapshots(output: &str) -> Result<Vec<Value>> {
     Err(Failure::operation(cut(trimmed, 300)))
 }
 
+/// `borg list --json`: one document with all archives, also after warning lines. Single lines are read as well.
 pub fn borg_archives(output: &str) -> Vec<Value> {
+    let starts = output.match_indices('{').map(|(at, _)| at).filter(|at| output[..*at].trim_end_matches([' ', '\t']).ends_with(['\n', '\r']) || *at == 0);
+    let whole = starts.take(20).find_map(|at| {
+        let end = output.rfind('}')?;
+        document(output.get(at..=end)?, false, 64).filter(|root| root["archives"].is_array())
+    });
     let archive = |e: Value| {
         let name = Some(text_of(&e, "archive")).filter(|name| !name.is_empty()).unwrap_or(text_of(&e, "name"));
-        let time = time_of(&e);
+        // Borg prints the server's local time without a zone. The names OpsDesk gives have the time in UTC.
+        let stamp = name.rsplit('-').next().filter(|stamp| stamp.len() == 16 && stamp.is_ascii() && stamp.ends_with('Z'));
+        let stamp = stamp.map(|s| format!("{}-{}-{}T{}:{}:{}Z", &s[..4], &s[4..6], &s[6..8], &s[9..11], &s[11..13], &s[13..15]));
+        let time = stamp.and_then(|stamp| Moment::parse(&stamp)).unwrap_or_else(|| time_of(&e));
         (!name.is_empty()).then(|| (time, json!({ "id": name, "time": time.json(), "host": "", "paths": [], "tags": [] })))
     };
-    newest_first(json_lines(output).filter_map(archive).collect())
+    newest_first(match whole {
+        Some(root) => items(&root, "archives").iter().cloned().filter_map(archive).collect(),
+        None => json_lines(output).filter_map(archive).collect(),
+    })
 }
 
 fn json_lines(output: &str) -> impl Iterator<Item = Value> {
@@ -143,7 +160,7 @@ fn status_line(line: &str) -> Option<Value> {
         .or_else(|| document(&format!("{}}}", line.split_once(",\"repositories\":")?.0), false, 64))
         .filter(|root| !text_of(root, "set").is_empty())?;
     let time = |name: &str| root[name].as_i64().filter(|seconds| *seconds > 0).and_then(Moment::from_unix).map(Moment::json);
-    let repository = |e: &Value| json!({ "name": text_of(e, "name"), "ok": e["ok"] == true });
+    let repository = |e: &Value| json!({ "name": text_of(e, "name"), "ok": e["ok"] == true, "checked": e["checked"].as_bool() });
     let result = Some(text_of(&root, "result")).filter(|result| !result.is_empty()).unwrap_or("failed");
     Some(json!({ "set": root["set"], "startedUtc": time("started"), "finishedUtc": time("finished"), "result": result,
         "repositories": items(&root, "repositories").iter().map(repository).collect::<Vec<_>>() }))

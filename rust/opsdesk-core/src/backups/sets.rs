@@ -9,8 +9,24 @@ use crate::elevation::staged;
 use crate::shell_quote;
 use crate::text::{base64, has_control, lower};
 
+/// Raise this when scripts that are already on servers have to be replaced. 2: clean-up per source, no cut-off dumps, and
+/// containers by name.
+pub const REVISION: i64 = 2;
+
 const ROOT: &str = "/etc/opsdesk/backup";
 pub const STATE: &str = "/var/lib/opsdesk-backup";
+
+/// The credentials of a repository. They stay on the host, so an update without new ones keeps the old lines.
+const CREDENTIALS: [&str; 8] = [
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AZURE_ACCOUNT_NAME",
+    "AZURE_ACCOUNT_KEY",
+    "GOOGLE_PROJECT_ID",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "RESTIC_REST_USERNAME",
+    "RESTIC_REST_PASSWORD",
+];
 
 pub fn is_restic(value: &Value) -> bool {
     text_of(value, "engine") == "Restic"
@@ -100,8 +116,9 @@ fn check_repository(repo: &Value, check: &mut impl FnMut(bool, &str)) {
     }
     check(!is_unsafe_here(text_of(repo, "endpoint")), "Repository endpoint contains unsupported characters.");
     check(region.is_empty() || is_region(region), "Region looks like eu-west-2.");
-    let borg_can = text_of(repo, "engine") != "Borg" || !matches!(kind, "S3" | "Azure" | "Gcs" | "Rest");
-    check(borg_can, "Borg supports local and SSH repositories only.");
+    let borg = text_of(repo, "engine") == "Borg";
+    check(!borg || !matches!(kind, "S3" | "Azure" | "Gcs" | "Rest" | "Rclone"), "Borg supports local and SSH repositories only.");
+    check(borg || kind != "BorgSsh", "A Borg SSH repository needs the borg engine. Choose SFTP / SSH for restic.");
 }
 
 fn check_source(source: &Value, check: &mut impl FnMut(bool, &str)) {
@@ -111,6 +128,9 @@ fn check_source(source: &Value, check: &mut impl FnMut(bool, &str)) {
     check(kind != "Volume" || !volume.is_empty(), "A volume source needs a volume name.");
     check(kind != "Path" || path.starts_with('/'), &format!("Path source '{name}' needs an absolute path."));
     check(kind != "Sqlite" || path.starts_with('/'), "SQLite needs an absolute database file path.");
+    // In a container the database's own variables name it; on the host itself nothing does.
+    let named = !matches!(kind, "Postgres" | "MariaDb" | "MySql") || !container.is_empty() || !database.is_empty();
+    check(named, &format!("Enter the database name for '{name}': it runs on the host itself, not in a container."));
     check(container.is_empty() || is_identifier(container), &format!("Container '{container}' is not a valid name."));
     check(database.is_empty() || is_database(database), &format!("Database '{database}' is not a valid name."));
     check(volume.is_empty() || is_identifier(volume), &format!("Volume '{volume}' is not a valid name."));
@@ -160,6 +180,11 @@ pub fn is_streamed(source: &Value) -> bool {
     matches!(text_of(source, "kind"), "Postgres" | "MariaDb" | "MySql" | "Mongo" | "Redis" | "Sqlite" | "HostConfig")
 }
 
+/// A container that only sets a password uses these names, just like the image does.
+pub const POSTGRES_USER: &str = "\"${POSTGRES_USER:-postgres}\"";
+pub const POSTGRES_DB: &str = "\"${POSTGRES_DB:-${POSTGRES_USER:-postgres}}\"";
+/// PostgreSQL on the host itself only lets its own account in.
+pub const POSTGRES_PEER: &str = "runuser -u postgres -- ";
 pub const MYSQL_PASSWORD: &str = "pw=\"${MYSQL_ROOT_PASSWORD:-${MARIADB_ROOT_PASSWORD:-}}\"; ";
 const MONGO_DUMP: &str = "if [ -n \"${MONGO_INITDB_ROOT_USERNAME:-}\" ]; then \
     umask 077; cfg=$(mktemp); printf 'password: %s\\n' \"$MONGO_INITDB_ROOT_PASSWORD\" > \"$cfg\"; trap 'rm -f \"$cfg\"' EXIT; \
@@ -178,19 +203,22 @@ pub fn dumps(source: &Value, set: &Value) -> Vec<Dump> {
         "" => native.to_owned(),
         container => format!("docker exec {} sh -c {}", shell_quote(container), shell_quote(inside)),
     };
-    let named = |variable: &str| if database.is_empty() { format!("\"${variable}\"") } else { shell_quote(database) };
     let dump = |suffix: &str, command: String, description| Dump { file: dump_name(set, source, suffix), command, description };
     match text_of(source, "kind") {
         "Postgres" => {
-            let db = named("POSTGRES_DB");
+            let db = if database.is_empty() { POSTGRES_DB.to_owned() } else { shell_quote(database) };
             let globals = "pg_dumpall --globals-only";
             vec![
                 dump(
                     "dump",
-                    run(&format!("exec pg_dump -U \"$POSTGRES_USER\" -Fc -d {db}"), &format!("pg_dump -Fc -d {db}")),
+                    run(&format!("exec pg_dump -U {POSTGRES_USER} -Fc -d {db}"), &format!("{POSTGRES_PEER}pg_dump -Fc -d {db}")),
                     "PostgreSQL logical dump (custom format)",
                 ),
-                dump("globals.sql", run(&format!("exec {globals}"), globals), "PostgreSQL roles and tablespaces"),
+                dump(
+                    "globals.sql",
+                    run(&format!("exec {globals} -U {POSTGRES_USER}"), &format!("{POSTGRES_PEER}{globals}")),
+                    "PostgreSQL roles and tablespaces",
+                ),
             ]
         }
         "MariaDb" | "MySql" => {
@@ -216,12 +244,13 @@ pub fn dumps(source: &Value, set: &Value) -> Vec<Dump> {
         "HostConfig" => vec![
             dump(
                 "etc.tar.gz",
-                "tar -C / --warning=no-file-changed -czf - etc var/spool/cron crontabs 2>/dev/null || { rc=$?; [ \"$rc\" -eq 1 ] || exit \"$rc\"; }".to_owned(),
+                // tar fails when it is given a folder that is not there. Status 1 only means that a file changed.
+                "tar -C / --warning=no-file-changed -czf - $(cd / && ls -d etc var/spool/cron 2>/dev/null) || { rc=$?; [ \"$rc\" -eq 1 ] || exit \"$rc\"; }".to_owned(),
                 "Host configuration (/etc, cron, systemd drop-ins)",
             ),
             dump(
                 "packages.txt",
-                "(dpkg --get-selections 2>/dev/null || rpm -qa 2>/dev/null || apk info 2>/dev/null) | sort".to_owned(),
+                "(dpkg --get-selections 2>/dev/null || rpm -qa 2>/dev/null || apk info 2>/dev/null || pacman -Q 2>/dev/null || true) | sort".to_owned(),
                 "Installed package list",
             ),
         ],
@@ -278,7 +307,7 @@ pub fn environment(set: &Value, repo: &Value) -> String {
     format!("set -a; . {}; set +a; export HOME=/root; ", shell_quote(&env_path(set, repo)))
 }
 
-fn tag(set: &Value) -> String {
+pub fn tag(set: &Value) -> String {
     shell_quote(&format!("opsdesk-{}", text_of(set, "name")))
 }
 
@@ -289,6 +318,38 @@ fn compression(set: &Value) -> &str {
         value => value,
     }
 }
+
+/// Hosts with only Podman understand the same commands.
+pub const PODMAN: &str = "command -v docker >/dev/null 2>&1 || docker(){ podman \"$@\"; }";
+
+/// What a script starts a repository with: its address and credentials, and nothing of the one before it.
+fn load(set: &Value, repo: &Value) -> String {
+    let forget = if is_restic(repo) { format!("unset {} AWS_DEFAULT_REGION; ", CREDENTIALS.join(" ")) } else { String::new() };
+    format!("{forget}set -a; . {}; set +a", shell_quote(&env_path(set, repo)))
+}
+
+/// Keeps a dump only when all of it arrived: a cut-off dump must never be the newest snapshot. The text it gets ends
+/// with the exit codes of the dump and of the backup tool.
+const KEEP_RESTIC: &str = r#"keep_stream(){
+  local codes=${1##*$'\n'} id; printf '%s' "${1%"$codes"}"
+  [ "${codes#* }" = 0 ] || return 1
+  [ "${codes% *}" != 0 ] || return 0
+  echo 'The dump stopped early, so its snapshot is removed.' >&2
+  id=$(printf '%s' "$1" | sed -n 's/^snapshot \([0-9a-f]*\) saved.*/\1/p')
+  [ -z "$id" ] || restic forget "$id" >&2
+  return 1
+}
+"#;
+/// Borg ends with 1 for a warning, such as a file that changed while it was read.
+const KEEP_BORG: &str = r#"keep_stream(){
+  local codes=${1##*$'\n'}; printf '%s' "${1%"$codes"}"
+  [ "${codes#* }" -le 1 ] || return 1
+  [ "${codes% *}" != 0 ] || return 0
+  echo 'The dump stopped early, so its archive is removed.' >&2
+  borg delete "::$2" >&2
+  return 1
+}
+"#;
 
 fn hooks(set: &Value, when: &str, on_failure: &str) -> String {
     let hooks = items(set, "hooks").iter().filter(|hook| text_of(hook, "when") == when);
@@ -307,6 +368,9 @@ umask 077
 export HOME=/root
 STARTED=$(date +%s)
 RESULT=success
+FINISHED=
+AFTER=
+{podman}
 REPO_JSON=""
 SUCCEEDED=0
 HELD=()
@@ -314,20 +378,31 @@ STATE={state}
 mkdir -p {root}
 save_status(){{ local fin; fin=$(date +%s); printf '{{"set":"%s","started":%s,"finished":%s,"result":"%s","repositories":[%s]}}\n' {name} "$STARTED" "$fin" "$RESULT" "$REPO_JSON" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"; }}
 release(){{ [ "${{#HELD[@]}}" -eq 0 ] || "${{HELD[@]}}" >/dev/null 2>&1 || true; HELD=(); }}
-trap 'release; save_status' EXIT
+# True when the last time is longer ago than this many minutes. The first time counts from now.
+due(){{ local f={root}/{name}."$1"; [ -e "$f" ] || {{ touch "$f"; return 1; }}; [ -z "$(find "$f" -mmin -"$2")" ]; }}
+done_now(){{ touch {root}/{name}."$1"; }}
+{keep}after(){{ [ -n "$AFTER" ] || return 0; AFTER=
+{after}}}
+# Also when the run is cut short, by a restart for example: then it did not succeed.
+trap '[ -n "$FINISHED" ] || RESULT=failed; release; after; save_status' EXIT
 "#,
+        podman = PODMAN,
         state = shell_quote(&format!("{STATE}/{name}.json")),
         root = shell_quote(STATE),
         name = shell_quote(name),
+        keep = if is_restic(set) { KEEP_RESTIC } else { KEEP_BORG },
+        after = hooks(set, "PostBackup", "echo 'post-backup hook failed' >&2; [ \"$RESULT\" = failed ] || RESULT=partial") + ":\n",
     );
-    script += &hooks(set, "PreBackup", "echo 'pre-backup hook failed' >&2; RESULT=failed; exit 1");
+    // From here on the commands for afterwards run, whatever happens: they undo what these did.
+    script += "AFTER=1\n";
+    script += &hooks(set, "PreBackup", "echo 'pre-backup hook failed' >&2; exit 1");
     let repositories = items(set, "repositories");
     for (index, repo) in repositories.iter().enumerate() {
         let repository = repository_name(repo);
         script += &format!(
-            "run_repo_{}(){{\n  set -a; . {}; set +a\n  local repo_ok=1\n",
+            "run_repo_{}(){{\n  {}\n  local repo_ok=1 checked=\n",
             index + 1,
-            shell_quote(&env_path(set, repo))
+            load(set, repo)
         );
         for source in enabled(set) {
             script += &format!("  echo {}\n", shell_quote(&format!("== {} → {repository} ==", source_name(source))));
@@ -336,7 +411,7 @@ trap 'release; save_status' EXIT
         script += &maintenance(set, repo);
         script += &format!(
             "  local ok=true\n  if [ \"$repo_ok\" -eq 1 ]; then SUCCEEDED=$((SUCCEEDED+1)); else ok=false; fi\n  \
-             REPO_JSON=\"$REPO_JSON\"{}\"$ok}}\"\n  \
+             REPO_JSON=\"$REPO_JSON\"{}\"$ok$checked}}\"\n  \
              [ \"$repo_ok\" -eq 1 ]\n}}\n",
             shell_quote(&format!("{}{{\"name\":{},\"ok\":", if index == 0 { "" } else { "," }, Value::from(repository))),
         );
@@ -345,9 +420,13 @@ trap 'release; save_status' EXIT
         script += &format!("run_repo_{index} || {{ RESULT=partial; }}\n");
     }
     script += "[ \"$SUCCEEDED\" -gt 0 ] || RESULT=failed\n";
-    script += &hooks(set, "PostBackup", "echo 'post-backup hook failed' >&2; [ \"$RESULT\" = failed ] || RESULT=partial");
-    script += "[ \"$RESULT\" = success ] || exit 1\nexit 0\n";
+    script += "after\nFINISHED=1\n[ \"$RESULT\" = success ] || exit 1\nexit 0\n";
     Ok(script)
+}
+
+fn excludes(source: &Value) -> String {
+    let lines = text_of(source, "excludes").split(['\n', '\r']).map(str::trim).filter(|line| !line.is_empty());
+    lines.map(|line| format!(" --exclude {}", shell_quote(line))).collect()
 }
 
 /// One source into one repository.
@@ -366,22 +445,27 @@ fn source_lines(set: &Value, source: &Value, repo: &Value) -> String {
         let line = |(index, dump): (usize, Dump)| {
             let archive = archive(index);
             let (command, file) = (dump.command, shell_quote(&dump.file));
+            let codes = "2>&1; echo \"${PIPESTATUS[*]}\"";
             if restic {
-                format!("  {{ {command}; }} | restic backup --stdin --stdin-filename {file} {labels} || repo_ok=0\n")
+                format!(
+                    "  keep_stream \"$({{ {command}; }} | restic backup --stdin --stdin-filename {file} {labels} {codes})\" || repo_ok=0\n"
+                )
             } else {
-                format!("{stamp}  {{ {command}; }} | {borg} --stdin-name {file} ::{archive} - || repo_ok=0\n")
+                format!(
+                    "{stamp}  keep_stream \"$({{ {command}; }} | {borg} --stdin-name {file} ::{archive} - {codes})\" {archive} || repo_ok=0\n"
+                )
             }
         };
         return dumps(source, set).into_iter().enumerate().map(line).collect();
     }
 
-    let excludes = text_of(source, "excludes").split(['\n', '\r']).map(str::trim).filter(|line| !line.is_empty());
-    let excludes: String = excludes.map(|line| format!(" --exclude {}", shell_quote(line))).collect();
+    let excludes = excludes(source);
     let save = |path: &str| {
         if restic {
             format!("  restic backup {labels}{excludes} {path} || repo_ok=0\n")
         } else {
-            format!("{stamp}  {borg}{excludes} ::{} {path} || repo_ok=0\n", archive(0))
+            // 1 is a warning, such as a file that changed while it was read.
+            format!("{stamp}  {borg}{excludes} ::{} {path}; [ $? -le 1 ] || repo_ok=0\n", archive(0))
         }
     };
     if text_of(source, "kind") != "Volume" {
@@ -423,29 +507,52 @@ pub fn status_command(names: &[&str]) -> String {
     format!("for f in {}; do [ -f \"$f\" ] && cat \"$f\"; done; true", files.join(" "))
 }
 
-/// Retention every run, pruning on Sundays, checks on Saturdays and on the first of the month.
+/// The times in borg archive names, as a pattern.
+pub const ANY_TIME: &str = "????????T??????Z";
+
+/// Retention, then pruning and a check once a week and a full check once a month, counted from the last time: a set that
+/// only runs on Mondays would never reach a fixed day.
 fn maintenance(set: &Value, repo: &Value) -> String {
+    const WEEK: i64 = 13 * 12 * 60;
+    const MONTH: i64 = 59 * 12 * 60;
     let [daily, weekly, monthly, yearly] = retention(set);
     let keep = format!("--keep-daily {daily} --keep-weekly {weekly} --keep-monthly {monthly} --keep-yearly {yearly}");
-    let (weekly_check, full_check);
-    let mut lines = if is_restic(repo) {
+    let id = text_of(repo, "id");
+    let stamp = |what: &str| shell_quote(&format!("{}.{what}", id.get(..8).unwrap_or(id)));
+    let (prune, weekly_check, full_check);
+    let mut lines = String::new();
+    if is_restic(repo) {
         (weekly_check, full_check) = ("restic check --read-data-subset=5%", "restic check --read-data");
-        let prune = if set["pruneWeekly"] == true {
-            "  [ \"$(date +%u)\" != 7 ] || restic prune --max-unused 10% || repo_ok=0\n"
-        } else {
-            ""
-        };
-        format!("  restic forget --tag {} --group-by host,tags {keep} || repo_ok=0\n{prune}", tag(set))
+        prune = "restic prune --max-unused 10%".to_owned();
+        // Per host and path, so every source and every dump has a history of its own.
+        let host = shell_quote(text_of(set, "hostName"));
+        lines += &format!("  restic forget --tag {} --host {host} --group-by host,paths {keep} || repo_ok=0\n", tag(set));
     } else {
         (weekly_check, full_check) = ("borg check", "borg check --verify-data");
-        format!("  if [ \"$(date +%u)\" = 7 ]; then borg prune {keep} || repo_ok=0; borg compact || repo_ok=0; fi\n")
+        // Without a pattern borg counts all archives together, and only the last source of each day would stay.
+        let series = enabled(set).flat_map(|source| {
+            let streams = if is_streamed(source) { dumps(source, set).len() } else { 1 };
+            (0..streams).map(|index| shell_quote(&(archive_prefix(set, source, index) + ANY_TIME))).collect::<Vec<_>>()
+        });
+        prune = series.map(|series| format!("borg prune --glob-archives {series} {keep} && ")).collect::<String>() + "borg compact";
+    }
+    if !is_restic(repo) || set["pruneWeekly"] == true {
+        let stamp = stamp("prune");
+        lines += &format!("  if due {stamp} {WEEK}; then if {prune}; then done_now {stamp}; else repo_ok=0; fi; fi\n");
+    }
+    let check = |command: &str, stamps: &[&str]| {
+        let done: String = stamps.iter().map(|what| format!("done_now {}; ", stamp(what))).collect();
+        format!("if {command}; then checked=',\"checked\":true'; {done}else checked=',\"checked\":false'; repo_ok=0; fi")
     };
-    if set["checkWeekly"] == true {
-        lines += &format!("  [ \"$(date +%u)\" != 6 ] || {weekly_check} || repo_ok=0\n");
-    }
-    if set["fullCheckMonthly"] == true {
-        lines += &format!("  [ \"$(date +%d)\" != 01 ] || {full_check} || repo_ok=0\n");
-    }
+    let (full, some) = (set["fullCheckMonthly"] == true, set["checkWeekly"] == true);
+    let some_check = format!("if due {} {WEEK}; then {}; ", stamp("check"), check(weekly_check, &["check"]));
+    let full_check = format!("if due {} {MONTH}; then {}; ", stamp("full"), check(full_check, &["full", "check"]));
+    lines += &match (full, some) {
+        (true, true) => format!("  {full_check}el{some_check}fi\n"),
+        (true, false) => format!("  {full_check}fi\n"),
+        (false, true) => format!("  {some_check}fi\n"),
+        (false, false) => String::new(),
+    };
     lines
 }
 
@@ -541,7 +648,8 @@ fn write(path: &str, content: &str, mode: &str) -> String {
     format!("install -m {mode} /dev/null {path} && printf '%s' '{}' | base64 -d > {path}\n", base64(content.as_bytes()))
 }
 
-/// Installs the set. Secrets go into root-only files. With `preserve`, a repository without new credentials keeps its files.
+/// Installs the set. Secrets go into root-only files. With `preserve`, a repository without new credentials keeps the ones it
+/// has. Nothing changes when a repository does not open: the old password may be the only copy there is.
 pub fn install_script(args: &Value) -> Result<String> {
     let (set, preserve) = (&args["set"], args["preserve"] == true);
     require(set)?;
@@ -552,22 +660,23 @@ pub fn install_script(args: &Value) -> Result<String> {
     } else {
         format!("echo '{tool} is not installed on this host'; exit 1")
     };
+    let folder = shell_quote(&format!("{ROOT}/{}", text_of(set, "name")));
+    let before = shell_quote(&format!("{ROOT}/.{}.before", text_of(set, "name")));
     let mut script = format!(
-        "set -e\ncommand -v {tool} >/dev/null 2>&1 || {{ {missing}; }}\ninstall -d -m 700 {} {} {}\n",
-        shell_quote(ROOT),
-        shell_quote(&format!("{ROOT}/{}", text_of(set, "name"))),
-        shell_quote(STATE)
+        "set -e\ncommand -v {tool} >/dev/null 2>&1 || {{ {missing}; }}\ninstall -d -m 700 {root} {state}\nrm -rf {before}\n\
+         undo(){{ rc=$?; if [ \"$rc\" -ne 0 ] && [ -d {before} ]; then rm -rf {folder}; mv {before} {folder}; \
+         echo 'Nothing was changed: the settings from before are back.' >&2; fi; rm -rf {before}; }}\n\
+         trap undo EXIT\n[ ! -d {folder} ] || cp -a {folder} {before}\ninstall -d -m 700 {folder}\n",
+        root = shell_quote(ROOT),
+        state = shell_quote(STATE)
     );
     for repo in items(set, "repositories") {
         let secret = &args["credentials"][text_of(repo, "id")];
-        if preserve && secret.is_null() {
-            continue;
-        }
         let pass = repository_file(set, repo, "pass");
         let password = text_of(secret, "password");
         if !password.is_empty() {
             script += &write(&pass, &format!("{password}\n"), "600");
-        } else if !preserve {
+        } else {
             script += &format!(
                 "if [ ! -s {file} ]; then (umask 077; openssl rand -base64 33 > {file}); echo '=== NEW REPOSITORY PASSWORD: {} ==='; \
                  echo 'Stored root-only in {}. Copy it somewhere safe: without it the backups cannot be restored.'; fi\n",
@@ -576,13 +685,17 @@ pub fn install_script(args: &Value) -> Result<String> {
                 file = shell_quote(&pass)
             );
         }
-        script += &write(&env_path(set, repo), &env_file(set, repo, secret), "600");
+        let env = env_path(set, repo);
+        let keep = preserve && is_restic(repo) && text_of(secret, "accessKey").is_empty();
+        if keep {
+            let names = CREDENTIALS.join("|");
+            script += &format!("KEPT=$(grep -E '^({names})=' {} 2>/dev/null || true)\n", shell_quote(&env));
+        }
+        script += &write(&env, &env_file(set, repo, secret), "600");
+        if keep {
+            script += &format!("[ -z \"$KEPT\" ] || printf '%s\\n' \"$KEPT\" >> {}\n", shell_quote(&env));
+        }
     }
-    let unit = unit_name(set);
-    script += &write(&script_path(set), &backup_script(set)?, "700");
-    script += &write(&format!("/etc/systemd/system/{unit}.service"), &service_unit(set), "644");
-    script += &write(&format!("/etc/systemd/system/{unit}.timer"), &timer_unit(set), "644");
-    script += "systemctl daemon-reload\n";
     for repo in items(set, "repositories") {
         let (probe, create) = if is_restic(repo) {
             ("restic cat config", "restic init")
@@ -595,6 +708,11 @@ pub fn install_script(args: &Value) -> Result<String> {
             echo(&repository_name(repo))
         );
     }
+    let unit = unit_name(set);
+    script += &write(&script_path(set), &backup_script(set)?, "700");
+    script += &write(&format!("/etc/systemd/system/{unit}.service"), &service_unit(set), "644");
+    script += &write(&format!("/etc/systemd/system/{unit}.timer"), &timer_unit(set), "644");
+    script += "systemctl daemon-reload\n";
     let timer = shell_quote(&format!("{unit}.timer"));
     script += &if text_of(set, "runLocation") == "OpsDesk" {
         format!("systemctl disable --now {timer} 2>/dev/null || true\necho 'Backup set installed. It runs only when you start it from OpsDesk.'\n")
@@ -609,10 +727,10 @@ pub fn install_script(args: &Value) -> Result<String> {
 
 /// Shows what would be included, without writing a snapshot.
 pub fn dry_run_script(set: &Value) -> String {
-    let mut script = "set -e\n".to_owned();
+    let mut script = format!("set -eo pipefail\n{PODMAN}\n");
     let archive = shell_quote(&format!("{}-dryrun", text_of(set, "name")));
     for repo in items(set, "repositories") {
-        script += &format!("set -a; . {}; set +a; export HOME=/root\n", shell_quote(&env_path(set, repo)));
+        script += &format!("{}; export HOME=/root\n", load(set, repo));
         for source in enabled(set) {
             script += &match (dumps(source, set).first(), is_restic(repo)) {
                 (Some(Dump { file, command, .. }), true) => format!(
@@ -631,9 +749,9 @@ pub fn dry_run_script(set: &Value) -> String {
                         shell_quote(text_of(source, "path"))
                     };
                     if restic {
-                        format!("restic backup --dry-run --tag {} {path}\n", tag(set))
+                        format!("restic backup --dry-run --tag {}{} {path}\n", tag(set), excludes(source))
                     } else {
-                        format!("borg create --dry-run --list ::{archive} {path} 2>&1 || true\n")
+                        format!("borg create --dry-run --list{} ::{archive} {path} 2>&1 || true\n", excludes(source))
                     }
                 }
             };

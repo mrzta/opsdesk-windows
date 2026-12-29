@@ -261,7 +261,7 @@ public sealed class SshHostConnector(ISecretProtector secretProtector) : IDispos
         {
             IAsyncResult plain = cmd.BeginExecute();
             using var plainReg = ct.Register(() => { try { cmd.CancelAsync(); } catch { } });
-            string o = cmd.EndExecute(plain);
+            string o = Finish(cmd, plain);
             ct.ThrowIfCancellationRequested();
             return (o, cmd.Error ?? string.Empty, cmd.ExitStatus ?? -1);
         }
@@ -275,8 +275,16 @@ public sealed class SshHostConnector(ISecretProtector secretProtector) : IDispos
         }
 
         using var reg = ct.Register(() => { try { cmd.CancelAsync(); } catch { } });
-        string stdoutText = cmd.EndExecute(ar);
+        string stdoutText = Finish(cmd, ar);
+        ct.ThrowIfCancellationRequested();
         return (stdoutText, cmd.Error ?? string.Empty, cmd.ExitStatus ?? -1);
+    }
+
+    /// <summary>Waits for a command that has started. From here on it must not run a second time, whatever happens to the connection.</summary>
+    private static string Finish(SshCommand cmd, IAsyncResult running)
+    {
+        try { return cmd.EndExecute(running); }
+        catch (Exception ex) when (SshSessionPool.IsConnectionFailure(ex)) { throw new CommandInterruptedException(ex); }
     }
 
     /// <summary>Uploads a secret-bearing script over stdin to a private temp file and runs it elevated by path only.</summary>

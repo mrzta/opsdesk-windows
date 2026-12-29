@@ -90,9 +90,10 @@ public static class PostgresProbe
           printf '%s\n' "$raw" | grep '^@@DB'
           exit 0
         fi
+        low=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
         if printf '%s\n' "$raw" | grep -q '^@@DBPROBE|postgres|status=healthy'; then
           printf '%s\n' "$raw" | grep '^@@DB'
-          case "$raw" in
+          case "$low" in
             *"undefined function"*|*"undefined column"*|*"does not exist"*)
               printf '%s\n' '@@DBPROBE|postgres|status=unsupported;error=server-feature-unavailable';;
             *"permission denied"*|*"authentication failed"*|*"no pg_hba.conf"*)
@@ -102,7 +103,7 @@ public static class PostgresProbe
           esac
           exit 0
         fi
-        case "$raw" in
+        case "$low" in
           *"permission denied"*|*"authentication failed"*|*"no pg_hba.conf"*|*"peer authentication failed"*|*"password authentication"*|*"role "*" does not exist"*)
             printf '%s\n' '@@DBPROBE|postgres|status=permission-denied;error=authentication-or-permission';;
           *"connection refused"*|*"could not connect"*|*"connection timed out"*|*"timeout expired"*|*"network is unreachable"*|*"could not translate host"*|*"no such file or directory"*|*"database "*" does not exist"*)
@@ -118,8 +119,11 @@ public static class PostgresProbe
     public static string Command(DatabaseTarget target, PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None)
     {
         if (target.Kind != DbKind.Postgres) throw new ArgumentException("PostgresProbe requires a PostgreSQL target.", nameof(target));
-        string database = DatabaseText.Q(target.Database ?? "postgres");
-        string script = PortSetup(target) + DatabaseText.Lf(Script).Replace("DB='postgres'", "DB=" + database, StringComparison.Ordinal);
+        bool container = target.Source == DatabaseSourceKind.Container;
+        // A container names its own user and database; they are read there.
+        string database = !string.IsNullOrWhiteSpace(target.Database) ? DatabaseText.Q(target.Database) : container ? "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" : "'postgres'";
+        string login = container ? "export PGUSER=\"${PGUSER:-${POSTGRES_USER:-postgres}}\" PGPASSWORD=\"${PGPASSWORD:-${POSTGRES_PASSWORD:-}}\"\n" : "";
+        string script = login + PortSetup(target) + DatabaseText.Lf(Script).Replace("DB='postgres'", "DB=" + database, StringComparison.Ordinal);
         return DatabaseTargets.Command(target, script, elevation);
     }
 

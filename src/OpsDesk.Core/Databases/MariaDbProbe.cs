@@ -49,7 +49,7 @@ public static class MariaDbProbe
         core=$(my "SET SESSION lock_wait_timeout=1; START TRANSACTION READ ONLY; SELECT CONCAT('@@DBPROBE|mariadb|status=healthy;version=', REPLACE(VERSION(), '|', '/'), ';maximum=', @@global.max_connections); COMMIT;" 2>&1)
         rc=$?
         if [ "$rc" -ne 0 ] || ! printf '%s\n' "$core" | grep -q '^@@DBPROBE|mariadb|status=healthy'; then
-          case "$core" in
+          case "$(printf '%s' "$core" | tr '[:upper:]' '[:lower:]')" in
             *"access denied"*|*"permission denied"*|*"authentication"*|*"using password: yes"*)
               printf '%s\n' '@@DBPROBE|mariadb|status=permission-denied;error=authentication-or-permission';;
             *"can't connect"*|*"connection refused"*|*"lost connection"*|*"timed out"*|*"no such file"*|*"unknown database"*)
@@ -88,7 +88,7 @@ public static class MariaDbProbe
         elif [ "$rrc" -eq 0 ]; then
           printf '%s\n' '@@DBREPLICATION|role=primary;state=not-configured'
         else
-          case "$REPL" in
+          case "$(printf '%s' "$REPL" | tr '[:upper:]' '[:lower:]')" in
             *"access denied"*|*"permission denied"*) rs=permission;;
             *) rs=unsupported;;
           esac
@@ -128,6 +128,9 @@ public static class MariaDbProbe
             if [ "$lrc" -eq 0 ]; then printf '%s\n' "$locks" | grep '^@@DBLOCK' || true
             else printf '%s\n' '@@DBNOTE|section=locks;status=unavailable'; fi
             """);
+        // A container knows its own root password. It is read there and never leaves it.
+        if (target.Source == DatabaseSourceKind.Container)
+            script = "P=${MYSQL_ROOT_PASSWORD:-${MARIADB_ROOT_PASSWORD:-}}\n[ -z \"$P\" ] || export MYSQL_PWD=\"$P\"\n" + script;
         return DatabaseTargets.Command(target, script, elevation);
     }
 

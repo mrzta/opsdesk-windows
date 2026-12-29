@@ -121,6 +121,20 @@ public sealed class BackupSetStore
         }
     }
 
+    /// <summary>When a run last wrote a complete backup to at least one repository. A failed run is not a backup.</summary>
+    public DateTimeOffset? LastBackupUtc(Guid setId)
+    {
+        lock (_gate)
+        {
+            EnsureLoaded();
+            EnsureRuns();
+            BackupSet? set = _sets!.FirstOrDefault(s => s.Id == setId);
+            if (set?.LastRunOk != false) return set?.LastRunUtc;
+            return _runs!.Where(r => r.SetId == setId && r.Kind == "backup" && (r.Success == true || r.RepositoriesOk > 0))
+                .Max(r => r.FinishedUtc ?? (DateTimeOffset?)r.StartedUtc);
+        }
+    }
+
     public BackupRunRecord? LatestRun(Guid setId)
     {
         lock (_gate)
@@ -163,8 +177,9 @@ public sealed class BackupSetStore
             string json = AtomicFile.ReadAllText(path);
             return JsonSerializer.Deserialize(json, typeof(T), BackupSetsJsonContext.Default) is T value ? value : default;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
         {
+            DataVault.KeepBeforeOverwriting(path);
             return default;
         }
     }

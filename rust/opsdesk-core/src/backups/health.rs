@@ -6,8 +6,9 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::sets::{has_offsite, source_name};
-use super::{Failure, Result, items, optional, text_of};
+use super::rules::{days, schedule_days};
+use super::sets::{REVISION, has_offsite, source_name};
+use super::{Failure, Result, int, items, optional, text_of};
 use crate::text::{Span, len, same, upper};
 use crate::time::{DAY_TICKS, HOUR_TICKS, age_text, moment, now};
 
@@ -59,6 +60,7 @@ pub fn classify(args: &Value) -> Result<Value> {
     let running = timer["running"] == true;
     let failed = timer["exitStatus"].as_i64().unwrap_or(0) != 0 || !(result.is_empty() || same(result, "success"));
     let last_age = age(timer, "lastRun", now(args)).map(|age| age.max(0));
+    let every = Span::parse_constant(text_of(timer, "every")).map_or(DAY_TICKS, Span::ticks).max(DAY_TICKS);
     let (health, message) = if args["pollSucceeded"] != true {
         ("Unknown", "Backup timer health is unknown because the latest poll failed.")
     } else if timer.is_null() {
@@ -72,7 +74,7 @@ pub fn classify(args: &Value) -> Result<Value> {
     } else {
         match last_age {
             None => ("NeverRun", "Backup timer is enabled but has not run yet."),
-            Some(age) if age > 36 * HOUR_TICKS => ("Stale", "Backup timer evidence is older than 36 hours."),
+            Some(age) if age > every + 12 * HOUR_TICKS => ("Stale", "The backup did not run when it should have."),
             Some(_) => ("Healthy", "Backup timer is healthy."),
         }
     };
@@ -109,13 +111,19 @@ pub fn notices(args: &Value) -> Vec<Value> {
                 "hostId": set["hostId"], "source": set["id"],
             }));
         };
+        if !items(set, "sources").is_empty() && int(set, "scriptRevision") < REVISION {
+            let reason = "Its script on the server is outdated and can delete backups. Open Backups and update it";
+            add(format!("backup-script:{id}"), "BackupFailed", "Critical", reason, text_of(set, "createdUtc"));
+        }
         if set["lastRunOk"] == false {
             let summary = Some(text_of(set, "lastRunSummary")).filter(|text| !text.is_empty()).unwrap_or("The last backup run failed");
             add(format!("backup-failed:{id}"), "BackupFailed", "Critical", summary, since);
             continue;
         }
+        // A repository that another tool fills has no runs of its own.
         let last = age(set, "lastRunUtc", now);
-        if last.is_none_or(|age| age > 2 * DAY_TICKS) {
+        let every = schedule_days(text_of(set, "schedule")) * DAY_TICKS;
+        if !items(set, "sources").is_empty() && last.is_none_or(|age| age > every + DAY_TICKS) {
             let reason = last.map_or("There is no successful snapshot yet".to_owned(), |age| format!("No successful snapshot in {}", age_text(age)));
             add(format!("backup-stale:{id}"), "BackupStale", "Warning", &reason, since);
         }
@@ -189,7 +197,7 @@ fn protected(set: &Value, source: &Value, last_snapshot: &Value) -> Value {
         "hostId": set["hostId"], "hostName": set["hostName"], "name": source_name(source), "kind": source["kind"],
         "sizeBytes": source["sizeBytes"], "setId": set["id"], "setName": set["name"], "repositoryCount": repositories.len(),
         "hasOffsite": has_offsite(set), "repositoriesIndependent": three_two_one(set)["independent"],
-        "lastSnapshotUtc": last_snapshot, "scheduleEvery": "1.00:00:00", "lastCheckUtc": latest(set, "lastCheckUtc"),
+        "lastSnapshotUtc": last_snapshot, "scheduleEvery": days(schedule_days(text_of(set, "schedule"))), "lastCheckUtc": latest(set, "lastCheckUtc"),
         "lastCheckOk": checked, "lastRestoreVerifiedUtc": verified, "retentionApplied": set["lastRunOk"] == true,
         "encrypted": set["engine"].is_string(), "legacyPlaintext": false, "detectedOver24h": true,
     })
@@ -216,8 +224,12 @@ pub fn coverage(args: &Value) -> Vec<Value> {
         };
         covered.insert(key(host, text_of(item, "name")));
         let set = &sets[index];
-        let last = &args["lastSnapshots"][index];
-        result.push(protected(set, &set["sources"][source], if last.is_null() { &set["lastRunUtc"] } else { last }));
+        // A failed run is no snapshot.
+        let last = match &args["lastSnapshots"][index] {
+            Value::Null if set["lastRunOk"] != false => &set["lastRunUtc"],
+            last => last,
+        };
+        result.push(protected(set, &set["sources"][source], last));
     }
     // Sources that only a set knows still belong on the overview.
     for (index, set) in sets.iter().enumerate() {
