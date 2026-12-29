@@ -29,7 +29,7 @@
                 <StackPanel Spacing="16">
                     <StackPanel x:Name="NodesPanel" Spacing="8" />
 
-                    <TextBlock x:Name="GuestsLabel" Text="VIRTUAL MACHINES &amp; CONTAINERS" Style="{StaticResource SectionLabelStyle}" Visibility="Collapsed" />
+                    <TextBlock x:Name="GuestsLabel" Text="Virtual machines and containers" Style="{StaticResource SectionLabelStyle}" Visibility="Collapsed" />
                     <StackPanel x:Name="GuestsPanel" Spacing="8" />
 
                     <TextBlock x:Name="StorageLabel" Text="Storage" Style="{StaticResource SectionLabelStyle}" Visibility="Collapsed" />

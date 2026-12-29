@@ -16,48 +16,57 @@
         <!-- Header & S3 Profile Selector -->
         <StackPanel Spacing="10">
             <StackPanel Spacing="2">
-                <TextBlock Text="S3 Object Storage Client" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="Connect to RustFS, MinIO, Cloudflare R2, Backblaze B2, Wasabi, or AWS S3 with DPAPI-encrypted keys and drag-and-drop uploads." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="S3 Storage" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Files in S3 storage, such as AWS, Cloudflare R2, Backblaze B2 or MinIO." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
 
-            <Grid ColumnSpacing="6">
+            <Grid x:Name="StorageRow" ColumnSpacing="6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" MaxWidth="520" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <ComboBox x:Name="S3ProfileCombo" HorizontalAlignment="Stretch" AutomationProperties.Name="Connection" PlaceholderText="No S3 profiles yet" SelectionChanged="OnProfileChanged" />
-                <Button Grid.Column="1" Content="+ Add S3 Profile" Style="{StaticResource AccentButtonStyle}" Click="OnAddProfileClick" />
-                <Button x:Name="EditProfileButton" Grid.Column="2" Content="Edit" Click="OnEditProfileClick" IsEnabled="False" />
-                <Button x:Name="RemoveProfileButton" Grid.Column="3" Content="Remove" Click="OnDeleteProfileClick" IsEnabled="False" />
+                <ComboBox x:Name="S3ProfileCombo" HorizontalAlignment="Stretch" AutomationProperties.Name="Storage" PlaceholderText="No storage yet" SelectionChanged="OnProfileChanged" />
+                <Button Grid.Column="1" Padding="8" AutomationProperties.Name="Storage options" ToolTipService.ToolTip="Storage options">
+                    <FontIcon Glyph="&#xE712;" FontSize="14" />
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Text="Add storage…" Click="OnAddProfileClick" />
+                            <MenuFlyoutItem x:Name="EditProfileButton" Text="Edit this storage…" Click="OnEditProfileClick" IsEnabled="False" />
+                            <MenuFlyoutItem x:Name="RemoveProfileButton" Text="Remove this storage…" Click="OnDeleteProfileClick" IsEnabled="False" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="CreateBucketButton" Text="New bucket…" Click="OnCreateBucketClick" IsEnabled="False" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
             </Grid>
             <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
         </StackPanel>
 
         <!-- Bucket, Prefix & Filter Controls -->
-        <Grid Grid.Row="1" ColumnSpacing="6">
+        <Grid x:Name="BucketRow" Grid.Row="1" ColumnSpacing="6">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="170" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="190" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" MinWidth="80" />
-                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="150" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <ComboBox x:Name="BucketCombo" HorizontalAlignment="Stretch" PlaceholderText="No buckets yet" SelectionChanged="OnBucketChanged" />
-            <Button x:Name="CreateBucketButton" Grid.Column="1" Content="+ Bucket" Click="OnCreateBucketClick" IsEnabled="False" />
-            <Button x:Name="UpPrefixButton" Grid.Column="2" Content="Up" Click="OnUpPrefixClick" IsEnabled="False" />
-            <TextBox x:Name="PrefixBox" Grid.Column="3" PlaceholderText="Prefix (e.g. backups/2026/) — press Enter" KeyDown="OnPrefixKeyDown" IsEnabled="False" />
-            <TextBox x:Name="ObjectFilterBox" Grid.Column="4" PlaceholderText="Filter objects…" TextChanged="OnObjectFilterChanged" IsEnabled="False" />
-            <Button x:Name="RefreshObjectsButton" Grid.Column="5" Content="Refresh" Click="OnRefreshObjectsClick" IsEnabled="False" />
-            <DropDownButton x:Name="UploadObjectsButton" Grid.Column="6" Content="Upload" IsEnabled="False">
+            <ComboBox x:Name="BucketCombo" HorizontalAlignment="Stretch" PlaceholderText="No buckets yet" AutomationProperties.Name="Bucket" SelectionChanged="OnBucketChanged" />
+            <Button x:Name="UpPrefixButton" Grid.Column="1" Padding="8" Click="OnUpPrefixClick" IsEnabled="False" AutomationProperties.Name="Folder above" ToolTipService.ToolTip="Folder above">
+                <FontIcon Glyph="&#xE74A;" FontSize="14" />
+            </Button>
+            <TextBox x:Name="PrefixBox" Grid.Column="2" PlaceholderText="Folder, for example backups/2026/" AutomationProperties.Name="Folder" KeyDown="OnPrefixKeyDown" IsEnabled="False" />
+            <TextBox x:Name="ObjectFilterBox" Grid.Column="3" PlaceholderText="Filter by name" AutomationProperties.Name="Filter by name" TextChanged="OnObjectFilterChanged" IsEnabled="False" />
+            <Button x:Name="RefreshObjectsButton" Grid.Column="4" Padding="8" Click="OnRefreshObjectsClick" IsEnabled="False" AutomationProperties.Name="Refresh" ToolTipService.ToolTip="Refresh">
+                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+            </Button>
+            <DropDownButton x:Name="UploadObjectsButton" Grid.Column="5" Content="Upload" IsEnabled="False">
                 <DropDownButton.Flyout>
                     <MenuFlyout Placement="BottomEdgeAlignedRight">
-                        <MenuFlyoutItem Text="Upload Files…" Click="OnUploadObjectClick" />
-                        <MenuFlyoutItem Text="Upload Folder…" Click="OnUploadFolderClick" />
+                        <MenuFlyoutItem Text="Files…" Click="OnUploadObjectClick" />
+                        <MenuFlyoutItem Text="A folder…" Click="OnUploadFolderClick" />
                     </MenuFlyout>
                 </DropDownButton.Flyout>
             </DropDownButton>
@@ -102,8 +111,8 @@
                     VerticalAlignment="Center"
                     Spacing="8">
                     <FontIcon Glyph="&#xE753;" FontSize="34" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
-                    <TextBlock x:Name="EmptyStateText" Text="Add an S3 profile (RustFS, MinIO, R2, AWS S3) to browse and manage buckets." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                    <Button x:Name="EmptyAddProfileButton" Content="+ Add S3 Profile" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddProfileClick" />
+                    <TextBlock x:Name="EmptyStateText" Text="Add your storage to see its files." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                    <Button x:Name="EmptyAddProfileButton" Content="Add storage…" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAddProfileClick" />
                 </StackPanel>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -113,7 +122,7 @@
                         </ItemsRepeater.Layout>
                         <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="t:S3ObjectItem">
-                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,7" DoubleTapped="OnObjectDoubleTapped" Tag="{x:Bind}">
+                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,4,6,4" DoubleTapped="OnObjectDoubleTapped" Tag="{x:Bind}">
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="24" />
@@ -128,12 +137,17 @@
                                         <TextBlock Grid.Column="2" Text="{x:Bind SizeDisplay}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         <TextBlock Grid.Column="3" Text="{x:Bind ModifiedDisplay}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-                                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                            <Button Content="Open / Preview" Padding="8,3" FontSize="12" Click="OnPreviewObjectClick" Tag="{x:Bind}" />
-                                            <Button Content="Download" Padding="8,3" FontSize="12" Click="OnDownloadObjectClick" Tag="{x:Bind}" />
-                                            <Button Content="Presign (1h)" Padding="8,3" FontSize="12" Click="OnPresignObjectClick" Tag="{x:Bind}" />
-                                            <Button Content="Delete" Padding="8,3" FontSize="12" Click="OnDeleteObjectClick" Tag="{x:Bind}" />
-                                        </StackPanel>
+                                        <Button Grid.Column="4" Padding="8,6" Background="Transparent" BorderThickness="0" AutomationProperties.Name="More actions" ToolTipService.ToolTip="More actions">
+                                            <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                    <MenuFlyoutItem Text="Open" Click="OnPreviewObjectClick" Tag="{x:Bind}" />
+                                                    <MenuFlyoutItem Text="Download…" Click="OnDownloadObjectClick" Tag="{x:Bind}" />
+                                                    <MenuFlyoutItem Text="Copy a link that works for 1 hour" Click="OnPresignObjectClick" Tag="{x:Bind}" />
+                                                    <MenuFlyoutItem Text="Delete…" Click="OnDeleteObjectClick" Tag="{x:Bind}" />
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
                                     </Grid>
                                 </Border>
                             </DataTemplate>

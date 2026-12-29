@@ -33,7 +33,7 @@ public sealed partial class FileTransferPage : Page
     {
         InitializeComponent();
         NavigationCacheMode = NavigationCacheMode.Required;
-        FilesRepeater.ItemsSource = _filteredEntries;
+        RemoteList.ItemsSource = _filteredEntries;
         InitDualPane();
         Loaded += OnPageLoaded;
     }
@@ -124,7 +124,7 @@ public sealed partial class FileTransferPage : Page
         HomeButton.IsEnabled = hasProfile;
         UpButton.IsEnabled = hasProfile;
         PathBox.IsEnabled = hasProfile;
-        GoButton.IsEnabled = hasProfile;
+        UpdateCopyButtons();
         FilterBox.IsEnabled = hasProfile;
         RefreshButton.IsEnabled = hasProfile;
         NewFolderButton.IsEnabled = hasProfile;
@@ -147,6 +147,18 @@ public sealed partial class FileTransferPage : Page
 
         string requested = string.IsNullOrWhiteSpace(path) ? "." : path.Trim();
         int gen = ++_loadGen;
+        if (_listedProfile != profile.Id)
+        {
+            // The files of another server must not stay on screen: "Delete" on such a row would act on this one.
+            _listedProfile = profile.Id;
+            _currentResolvedPath = requested;
+            PathBox.Text = requested;
+            SubtitleText.Text = profile.EndpointBadge;
+            _allEntries.Clear();
+            _checkedRemote.Clear();
+            SetBusy(true);
+            ApplyFilter();
+        }
         SetBusy(true);
         StatusInfoBar.IsOpen = false;
 
@@ -194,16 +206,22 @@ public sealed partial class FileTransferPage : Page
     private void OnFilterChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
     private bool _loadFailed;
+    private Guid? _listedProfile;
 
     private void ApplyFilter()
     {
         string q = FilterBox?.Text.Trim() ?? string.Empty;
+        _filling = true;
         _filteredEntries.Clear();
         foreach (RemoteFileEntry entry in _allEntries)
         {
             if (string.IsNullOrEmpty(q) || entry.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
                 _filteredEntries.Add(entry);
         }
+        foreach (RemoteFileEntry entry in _filteredEntries)
+            if (_checkedRemote.Contains(entry.FullPath)) RemoteList.SelectedItems.Add(entry);
+        _filling = false;
+        UpdateCopyButtons();
 
         if (EmptyFolderPanel is not null)
         {
@@ -227,10 +245,6 @@ public sealed partial class FileTransferPage : Page
     private async Task OnUpClickCore(object sender, RoutedEventArgs e) =>
         await LoadDirectoryAsync(UnifiedFileTransferService.GetParentPath(_currentResolvedPath));
 
-    private void OnGoClick(object sender, RoutedEventArgs e) => UiSafe.Fire(OnGoClickCore(sender, e), nameof(OnGoClick));
-
-    private async Task OnGoClickCore(object sender, RoutedEventArgs e) => await LoadDirectoryAsync(PathBox.Text);
-
     private void OnPathKeyDown(object sender, KeyRoutedEventArgs e) => UiSafe.Fire(OnPathKeyDownCore(sender, e), nameof(OnPathKeyDown));
 
     private async Task OnPathKeyDownCore(object sender, KeyRoutedEventArgs e)
@@ -245,14 +259,6 @@ public sealed partial class FileTransferPage : Page
     private void OnRefreshClick(object sender, RoutedEventArgs e) => UiSafe.Fire(OnRefreshClickCore(sender, e), nameof(OnRefreshClick));
 
     private async Task OnRefreshClickCore(object sender, RoutedEventArgs e) => await LoadDirectoryAsync(_currentResolvedPath);
-
-    private void OnEntryDoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => UiSafe.Fire(OnEntryDoubleTappedCore(sender, e), nameof(OnEntryDoubleTapped));
-
-    private async Task OnEntryDoubleTappedCore(object sender, DoubleTappedRoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: RemoteFileEntry entry })
-            await OpenOrEditAsync(entry);
-    }
 
     private void OnOpenOrPreviewClick(object sender, RoutedEventArgs e) => UiSafe.Fire(OnOpenOrPreviewClickCore(sender, e), nameof(OnOpenOrPreviewClick));
 

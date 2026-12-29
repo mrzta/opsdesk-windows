@@ -87,21 +87,13 @@ public sealed partial class AiOpsPage : Page
     private void UpdateAiReadinessUi(AiConfig cfg)
     {
         bool ready = AiProviderCatalog.IsConfigured(cfg, App.ViewModel.AllHosts.Count);
-        if (Session.Messages.Count == 0) Session.MetaText = ready ? AiSessionViewModel.ReadyText : "Set up an assistant first";
+        if (Session.Messages.Count == 0) Session.MetaText = ready ? AiSessionViewModel.ReadyText : "";
         UnconfiguredAiCard.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        ConfiguredSetupLink.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        ConfiguredSetupLink.Visibility = QuickPrompts.Visibility = ClearChatButton.Visibility = TargetHostCombo.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnOpenAiSetupClick(object sender, RoutedEventArgs e) =>
         UiSafe.Fire(OpenSetupWizardAsync(null), nameof(OnOpenAiSetupClick));
-
-    private void OnQuickPresetSetupClick(object sender, RoutedEventArgs e) => UiSafe.Fire(OnQuickPresetSetupClickCore(sender, e), nameof(OnQuickPresetSetupClick));
-
-    private async Task OnQuickPresetSetupClickCore(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: string raw } && Enum.TryParse<AiProviderPreset>(raw, out var preset))
-            await OpenSetupWizardAsync(preset);
-    }
 
     private async Task<bool> OpenSetupWizardAsync(AiProviderPreset? preset)
     {

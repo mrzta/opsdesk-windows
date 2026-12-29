@@ -18,8 +18,8 @@
                     <TextBlock Text="Alerts" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock Text="What went wrong on your servers, and who is told about it." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>
-                <Border Grid.Column="1" Style="{StaticResource PillBorderStyle}" VerticalAlignment="Center" Padding="12,4">
-                    <TextBlock Text="{x:Bind Center.ActiveCount, Mode=OneWay}" FontWeight="SemiBold" />
+                <Border Grid.Column="1" Style="{StaticResource PillBorderStyle}" VerticalAlignment="Center" Padding="12,4" Visibility="{x:Bind WhenAny(Center.ActiveCount), Mode=OneWay}">
+                    <TextBlock Text="{x:Bind ActiveText(Center.ActiveCount), Mode=OneWay}" FontWeight="SemiBold" />
                 </Border>
             </Grid>
             <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
@@ -27,7 +27,7 @@
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="12">
                     <TextBlock Text="Recent events" Style="{StaticResource SectionLabelStyle}" />
-                    <TextBlock Text="Nothing has fired this session." Style="{StaticResource CaptionTextStyle}" x:Name="NoEventsText" />
+                    <TextBlock Text="No alerts since OpsDesk was opened." Style="{StaticResource CaptionTextStyle}" x:Name="NoEventsText" />
                     <ItemsRepeater x:Name="RecentRepeater" ItemsSource="{x:Bind Center.Recent}">
                         <ItemsRepeater.Layout>
                             <StackLayout Spacing="6" />

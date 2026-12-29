@@ -442,6 +442,9 @@ public sealed class AwsS3ClientService(ISecretProtector secretProtector) : IDisp
     private AmazonS3Client CreateClient(S3Profile profile, bool isBulkTransfer = false)
     {
         string secret = secretProtector.Unprotect(profile.ProtectedSecretKey) ?? string.Empty;
+        // After a restore without secrets, or from another Windows account.
+        if (secret.Length == 0 && profile.AccessKey.Length > 0)
+            throw new InvalidOperationException("The secret key of this storage is not on this PC. Edit the storage and enter the key again.");
         BasicAWSCredentials creds = new(profile.AccessKey.Trim(), secret);
         AmazonS3Config cfg = new()
         {

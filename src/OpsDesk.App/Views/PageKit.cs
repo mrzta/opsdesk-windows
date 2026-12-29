@@ -80,6 +80,14 @@ public static class PageKit
         return t;
     }
 
+    /// <summary>A line without text takes no room, not even the spacing around it.</summary>
+    public static void HideWhenEmpty(TextBlock line)
+    {
+        void Update() => line.Visibility = string.IsNullOrEmpty(line.Text) ? Visibility.Collapsed : Visibility.Visible;
+        line.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => Update());
+        Update();
+    }
+
     public static string Bytes(long b) => OpsDesk.Core.Models.DiskMetric.FormatBytes(b);
 
     public static string Duration(long seconds)
@@ -274,48 +282,12 @@ public static class PageKit
         return Card(panel);
     }
 
-    public static UIElement? BuildRelatedBar(string pageTag, XamlRoot? root = null, Guid? contextHostId = null)
-    {
-        ServiceReferenceProfile profile = ServiceDependencyGraph.GetProfile(pageTag);
-        if (profile.Related.Count == 0) return null;
-
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        row.Children.Add(Text("Related:", 12, true, Muted, wrap: false));
-
-        foreach (NavReference r in profile.Related)
-        {
-            NavReference item = r;
-            row.Children.Add(LinkButton(item.Label, () =>
-            {
-                if (item.PageTag == "setup" && !string.IsNullOrEmpty(item.TopicId))
-                {
-                    if (App.MainWindowInstance is { } mw) UiSafe.Fire(mw.ShowOnboardingAsync(item.TopicId), "RelatedLink");
-                }
-                else
-                {
-                    object? param = HostScopedTags.Contains(item.PageTag) ? contextHostId : null;
-                    App.MainWindowInstance?.NavigateTo(item.PageTag, param);
-                }
-            }));
-        }
-
-        return new ScrollViewer
-        {
-            Content = row,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollMode = ScrollMode.Auto,
-            VerticalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
-    }
-
+    /// <summary>Shows what the page still needs, or nothing.</summary>
     public static void PopulateContextNav(StackPanel hostPanel, string pageTag, XamlRoot? root = null, Guid? contextHostId = null)
     {
         hostPanel.Children.Clear();
         if (BuildPrerequisiteBanner(pageTag, root, contextHostId) is { } banner)
             hostPanel.Children.Add(banner);
-        if (BuildRelatedBar(pageTag, root, contextHostId) is { } related)
-            hostPanel.Children.Add(related);
         hostPanel.Visibility = hostPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 }

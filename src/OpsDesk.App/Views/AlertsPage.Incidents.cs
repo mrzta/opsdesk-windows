@@ -9,7 +9,6 @@ namespace OpsDesk.App.Views;
 /// <summary>Alerts centre: monitor incidents with live duration and Open / Acknowledge / Snooze / Add note. Resolved ones move to history.</summary>
 public sealed partial class AlertsPage
 {
-    private bool _monitorsOnly = true;
     private DispatcherTimer? _incidentTimer;
 
     private void AttachIncidents()
@@ -30,6 +29,10 @@ public sealed partial class AlertsPage
         _incidentTimer?.Stop();
     }
 
+    public Visibility WhenAny(int count) => count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public string ActiveText(int count) => $"{count} active";
+
     private void OnMonitorsChanged() => DispatcherQueue.TryEnqueue(RenderIncidents);
 
     private void RenderIncidents()
@@ -38,23 +41,14 @@ public sealed partial class AlertsPage
         IncidentsPanel.Children.Clear();
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        var head = new Grid { ColumnSpacing = 8 };
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(new TextBlock { Text = "Incidents", Style = (Style)Application.Current.Resources["SectionLabelStyle"], VerticalAlignment = VerticalAlignment.Center });
-        var monitorsChip = new ToggleButton { Content = "Only monitors", IsChecked = _monitorsOnly, Padding = new Thickness(10, 2, 10, 2) };
-        ToolTipService.SetToolTip(monitorsChip, "Show only uptime monitor incidents");
-        monitorsChip.Click += (_, _) => { _monitorsOnly = monitorsChip.IsChecked == true; RenderIncidents(); };
-        Grid.SetColumn(monitorsChip, 1);
-        head.Children.Add(monitorsChip);
-        IncidentsPanel.Children.Add(head);
+        IncidentsPanel.Children.Add(new TextBlock { Text = "Monitors that failed", Style = (Style)Application.Current.Resources["SectionLabelStyle"] });
 
         var monitors = App.Monitors.Items.ToDictionary(m => m.Definition.Id);
         var open = App.Monitors.Incidents.Where(i => i.IsOpen && monitors.ContainsKey(i.MonitorId)).OrderBy(i => i.IsOutage ? 0 : 1).ThenBy(i => i.StartUtc).ToList();
         var resolved = App.Monitors.Incidents.Where(i => !i.IsOpen && i.EndUtc > now.AddDays(-7)).OrderByDescending(i => i.EndUtc).Take(10).ToList();
 
         if (open.Count == 0)
-            IncidentsPanel.Children.Add(PageKit.Text("No open incidents. A monitor opens one after 2 failed checks in a row and closes it after 2 good ones.", 12, fg: PageKit.Muted));
+            IncidentsPanel.Children.Add(PageKit.Text("None right now. A monitor counts as failed after 2 failed checks in a row, and as fixed after 2 good ones.", 12, fg: PageKit.Muted));
         foreach (Incident i in open) IncidentsPanel.Children.Add(BuildIncident(i, monitors.GetValueOrDefault(i.MonitorId), now, live: true));
 
         if (resolved.Count > 0)
@@ -63,8 +57,6 @@ public sealed partial class AlertsPage
             foreach (Incident i in resolved) history.Children.Add(BuildIncident(i, monitors.GetValueOrDefault(i.MonitorId), now, live: false));
             IncidentsPanel.Children.Add(new Expander { Header = $"Resolved in the last 7 days ({resolved.Count})", Content = history, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         }
-        if (!_monitorsOnly)
-            IncidentsPanel.Children.Add(PageKit.Text("Host and metric alerts are listed under Recent events below.", 12, fg: PageKit.Muted));
     }
 
     private UIElement BuildIncident(Incident i, MonitorItem? m, DateTimeOffset now, bool live)

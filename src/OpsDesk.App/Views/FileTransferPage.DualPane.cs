@@ -22,7 +22,7 @@ public sealed partial class FileTransferPage
     private readonly ObservableCollection<LocalFileEntry> _localEntries = [];
     private readonly HashSet<string> _checkedRemote = new(StringComparer.Ordinal);
     private string _localPath = string.Empty;
-    private bool _narrowLayout;
+    private bool _filling;
 
     private void InitDualPane()
     {
@@ -51,60 +51,61 @@ public sealed partial class FileTransferPage
         }
     }
 
-    private void OnPanesSizeChanged(object sender, SizeChangedEventArgs e) => ApplyPaneLayout(e.NewSize.Width < 1000);
+    private void OnLocalRefreshClick(object sender, RoutedEventArgs e) => LoadLocalFolder(_localPath);
 
-    private void ApplyPaneLayout(bool narrow)
+    // ---- what is ticked ----
+
+    private void OnRemoteSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_narrowLayout == narrow) return;
-        _narrowLayout = narrow;
-        if (narrow)
-        {
-            SetPlacement(RemotePane, 0, 0, 1, 3);
-            SetPlacement(TransferButtons, 1, 0, 1, 3);
-            SetPlacement(LocalPane, 2, 0, 1, 3);
-            TransferButtons.Orientation = Orientation.Horizontal;
-            TransferButtons.HorizontalAlignment = HorizontalAlignment.Center;
-            UploadSelectedButton.Content = "Upload selected";
-            DownloadSelectedButton.Content = "Download selected";
-        }
-        else
-        {
-            SetPlacement(RemotePane, 0, 0, 3, 1);
-            SetPlacement(TransferButtons, 0, 1, 3, 1);
-            SetPlacement(LocalPane, 0, 2, 3, 1);
-            TransferButtons.Orientation = Orientation.Vertical;
-            TransferButtons.HorizontalAlignment = HorizontalAlignment.Stretch;
-            // The server is on the left and this PC on the right.
-            UploadSelectedButton.Content = "← Upload selected";
-            DownloadSelectedButton.Content = "Download selected →";
-        }
+        // Filtering takes rows away. What was ticked stays ticked.
+        if (_filling) return;
+        foreach (RemoteFileEntry entry in e.AddedItems.OfType<RemoteFileEntry>()) _checkedRemote.Add(entry.FullPath);
+        foreach (RemoteFileEntry entry in e.RemovedItems.OfType<RemoteFileEntry>()) _checkedRemote.Remove(entry.FullPath);
+        UpdateCopyButtons();
     }
 
-    private static void SetPlacement(FrameworkElement el, int row, int col, int rowSpan, int colSpan)
+    private void OnLocalSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateCopyButtons();
+
+    private void UpdateCopyButtons()
     {
-        Grid.SetRow(el, row);
-        Grid.SetColumn(el, col);
-        Grid.SetRowSpan(el, rowSpan);
-        Grid.SetColumnSpan(el, colSpan);
+        int down = _checkedRemote.Count, up = LocalList.SelectedItems.Count;
+        DownloadSelectedButton.IsEnabled = down > 0;
+        DownloadSelectedButton.Content = down > 0 ? $"Copy {down} to this PC →" : "Tick files to copy them to this PC";
+        UploadSelectedButton.IsEnabled = up > 0 && CurrentProfile is not null;
+        UploadSelectedButton.Content = up > 0 ? $"← Copy {up} to the server" : "Tick files to copy them to the server";
     }
 
-    // ---- remote selection (check boxes) ----
-
-    private void OnRemoteRowPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
+    private void OnRemoteDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (args.Element is Border { Child: Grid grid } && args.Index >= 0 && args.Index < _filteredEntries.Count)
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is RemoteFileEntry entry) UiSafe.Fire(OpenOrEditAsync(entry), nameof(OnRemoteDoubleTapped));
+    }
+
+    private void OnRemoteKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter && e.OriginalSource is ListViewItem { Content: RemoteFileEntry entry })
         {
-            RemoteFileEntry entry = _filteredEntries[args.Index];
-            CheckBox? box = grid.Children.OfType<CheckBox>().FirstOrDefault();
-            if (box is not null) box.IsChecked = _checkedRemote.Contains(entry.FullPath);
+            e.Handled = true;
+            UiSafe.Fire(OpenOrEditAsync(entry), nameof(OnRemoteKeyDown));
+        }
+        else if (e.Key == Windows.System.VirtualKey.Back)
+        {
+            e.Handled = true;
+            OnUpClick(sender, e);
         }
     }
 
-    private void OnRemoteRowCheckClick(object sender, RoutedEventArgs e)
+    private void OnLocalKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (sender is not CheckBox { Tag: RemoteFileEntry entry } box) return;
-        if (box.IsChecked == true) _checkedRemote.Add(entry.FullPath);
-        else _checkedRemote.Remove(entry.FullPath);
+        if (e.Key == Windows.System.VirtualKey.Enter && e.OriginalSource is ListViewItem { Content: LocalFileEntry { IsDirectory: true } dir })
+        {
+            e.Handled = true;
+            LoadLocalFolder(dir.FullPath);
+        }
+        else if (e.Key == Windows.System.VirtualKey.Back)
+        {
+            e.Handled = true;
+            OnLocalUpClick(sender, e);
+        }
     }
 
     // ---- local pane navigation ----
@@ -213,9 +214,9 @@ public sealed partial class FileTransferPage
     {
         if (CurrentProfile is not { } profile) { ShowStatus("Upload", "Select a profile first.", InfoBarSeverity.Informational); return; }
         List<LocalFileEntry> items = LocalList.SelectedItems.OfType<LocalFileEntry>().ToList();
-        if (items.Count == 0) { ShowStatus("Upload", "Select files or folders in the Local pane first.", InfoBarSeverity.Informational); return; }
+        if (items.Count == 0) { ShowStatus("Upload", "Tick the files or folders on this PC first.", InfoBarSeverity.Informational); return; }
 
-        bool verify = VerifyChecksumBox.IsChecked == true;
+        bool verify = VerifyChecksumBox.IsChecked;
         string targetDir = _currentResolvedPath;
         CancellationTokenSource myCts = BeginBatch($"Uploading {items.Count} item(s)…");
         CancellationToken ct = myCts.Token;
@@ -279,7 +280,7 @@ public sealed partial class FileTransferPage
         string root = TransferPaths.LocalDestination(destParent, dir.Name);
         foreach (string rel in plan.Directories) Directory.CreateDirectory(Path.Combine(root, rel));
 
-        bool verify = VerifyChecksumBox.IsChecked == true;
+        bool verify = VerifyChecksumBox.IsChecked;
         int ok = 0, resumed = 0, i = 0;
         foreach (FolderDownloadItem f in plan.Files)
         {
@@ -310,10 +311,10 @@ public sealed partial class FileTransferPage
     {
         if (CurrentProfile is not { } profile) { ShowStatus("Download", "Select a profile first.", InfoBarSeverity.Informational); return; }
         List<RemoteFileEntry> items = _allEntries.Where(en => _checkedRemote.Contains(en.FullPath)).ToList();
-        if (items.Count == 0) { ShowStatus("Download", "Tick the files or folders to download in the Remote pane first.", InfoBarSeverity.Informational); return; }
+        if (items.Count == 0) { ShowStatus("Download", "Tick the files or folders on the server first.", InfoBarSeverity.Informational); return; }
         if (!Directory.Exists(_localPath)) { ShowStatus("Download", "Open a local folder first.", InfoBarSeverity.Warning); return; }
 
-        bool verify = VerifyChecksumBox.IsChecked == true;
+        bool verify = VerifyChecksumBox.IsChecked;
         string folder = _localPath;
         CancellationTokenSource myCts = BeginBatch($"Downloading {items.Count} item(s)…");
         CancellationToken ct = myCts.Token;

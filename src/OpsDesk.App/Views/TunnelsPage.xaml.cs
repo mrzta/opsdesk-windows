@@ -144,6 +144,7 @@ public sealed partial class TunnelsPage : Page
         ActiveCountText.Text = allStates.Count(s => s.Status == TunnelStatus.Active).ToString(CultureInfo.InvariantCulture);
         SavedCountText.Text = allSaved.Count.ToString(CultureInfo.InvariantCulture);
         RequestCountText.Text = allStates.Sum(s => s.RequestCount).ToString(CultureInfo.InvariantCulture);
+        CountsGrid.Visibility = allSaved.Count > 0 || allStates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(RequestCountText, "Connections accepted by the forwards (byte counters are not available from the SSH library).");
 
         TunnelsPanel.Children.Clear();
@@ -151,8 +152,8 @@ public sealed partial class TunnelsPage : Page
         if (visible.Count == 0)
         {
             var empty = new StackPanel { Spacing = 8 };
-            empty.Children.Add(PageKit.Text("No SSH tunnels configured yet.", 14, true));
-            empty.Children.Add(PageKit.Text("Use Quick Tunnel & Open… for 127.0.0.1-bound Docker web UIs (Grafana, Portainer, Traefik, Proxmox) or click + New Tunnel to save persistent -L / -R forwards.", 12, false, PageKit.Muted));
+            empty.Children.Add(PageKit.Text("No tunnels yet", 14, true));
+            empty.Children.Add(PageKit.Text("Choose Open in browser for a web page such as Grafana, Portainer or Proxmox, or New tunnel for anything else, such as a database.", 12, false, PageKit.Muted));
             TunnelsPanel.Children.Add(PageKit.Card(empty));
             return;
         }
@@ -422,7 +423,7 @@ public sealed partial class TunnelsPage : Page
         var form = new StackPanel { Spacing = 8, MinWidth = 460 };
         form.Children.Add(PageKit.Text("Name", 12, true));
         form.Children.Add(nameBox);
-        form.Children.Add(PageKit.Text("SSH Host", 12, true));
+        form.Children.Add(PageKit.Text("Server", 12, true));
         form.Children.Add(hostCombo);
         form.Children.Add(PageKit.Text("Direction", 12, true));
         form.Children.Add(dirCombo);
@@ -601,19 +602,19 @@ public sealed partial class TunnelsPage : Page
             presets.Children.Add(chip);
         }
 
-        var saveCheck = new CheckBox { Content = "Save this tunnel for quick restart later", IsChecked = true };
+        var saveCheck = new CheckBox { Content = "Keep this tunnel in the list", IsChecked = true };
         var errText = PageKit.Text(string.Empty, 12, false, PageKit.Bad);
         errText.Visibility = Visibility.Collapsed;
 
         var stack = new StackPanel { Spacing = 10, MinWidth = 440 };
-        stack.Children.Add(PageKit.Text("Forwards a 127.0.0.1-bound service on the remote server over SSH and opens it in your browser.", 12, false, PageKit.Muted));
-        stack.Children.Add(PageKit.Text("SSH Host", 12, true));
+        stack.Children.Add(PageKit.Text("Opens a web page in your browser that only the server itself can reach.", 12, false, PageKit.Muted));
+        stack.Children.Add(PageKit.Text("Server", 12, true));
         stack.Children.Add(hostCombo);
-        stack.Children.Add(PageKit.Text("Presets", 12, true));
+        stack.Children.Add(PageKit.Text("Common ones", 12, true));
         stack.Children.Add(presets);
-        stack.Children.Add(PageKit.Text("Remote 127.0.0.1 Port", 12, true));
+        stack.Children.Add(PageKit.Text("Port on the server", 12, true));
         stack.Children.Add(remotePortBox);
-        stack.Children.Add(PageKit.Text("Scheme", 12, true));
+        stack.Children.Add(PageKit.Text("Address starts with", 12, true));
         stack.Children.Add(schemeCombo);
         stack.Children.Add(saveCheck);
         stack.Children.Add(errText);
@@ -624,9 +625,9 @@ public sealed partial class TunnelsPage : Page
         var dlg = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "Quick Tunnel & Open in Browser",
+            Title = "Open a page from a server",
             Content = stack,
-            PrimaryButtonText = "Tunnel & Open",
+            PrimaryButtonText = "Open",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary
         };

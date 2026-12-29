@@ -18,15 +18,15 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Spacing="2">
-                    <TextBlock Text="SSH Tunnels" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="Persistent local (-L), remote (-R) and SOCKS5 (-D) forwards with auto-reconnect and 1-click browser handoff" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                    <TextBlock Text="Tunnels" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock Text="Reach something from this PC that only listens on the server itself." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="8" Padding="0,0,0,4">
                         <ComboBox x:Name="HostFilterCombo" Width="190" PlaceholderText="All hosts" SelectionChanged="OnHostFilterChanged" ToolTipService.ToolTip="Filter tunnels by host" />
-                        <Button Content="+ New Tunnel" Click="OnNewTunnelClick" />
-                        <Button Content="Quick Tunnel &amp; Open…" Style="{StaticResource AccentButtonStyle}" Click="OnQuickTunnelClick" />
+                        <Button Content="New tunnel…" Click="OnNewTunnelClick" />
+                        <Button Content="Open in browser…" ToolTipService.ToolTip="Open a web page that only the server itself can reach, such as Grafana or Portainer" Style="{StaticResource AccentButtonStyle}" Click="OnQuickTunnelClick" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
@@ -34,7 +34,7 @@
             <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
 
             <!-- Summary KPIs -->
-            <Grid ColumnSpacing="10">
+            <Grid x:Name="CountsGrid" ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />

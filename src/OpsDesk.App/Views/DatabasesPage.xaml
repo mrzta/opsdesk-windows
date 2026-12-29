@@ -12,13 +12,15 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="2">
                     <TextBlock Text="Databases" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Text="Health of PostgreSQL, MariaDB, MySQL, SQLite, Redis and MongoDB." />
                 </StackPanel>
                 <ComboBox x:Name="HostCombo" Grid.Column="1" Width="200" PlaceholderText="No hosts yet" VerticalAlignment="Center" SelectionChanged="OnHostChanged" />
-                <Button Grid.Column="2" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
+                <Button x:Name="AddButton" Grid.Column="2" Content="Add…" VerticalAlignment="Center" Click="OnAddClick" AutomationProperties.Name="Add a database" ToolTipService.ToolTip="Add an SQLite file, or a database that was not found" />
+                <Button Grid.Column="3" Content="Refresh" VerticalAlignment="Center" Click="OnRefreshClick" />
             </Grid>
 
             <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
@@ -26,20 +28,7 @@
             <InfoBar x:Name="StatusBar" IsOpen="False" IsClosable="True" />
 
             <local:ResultArea x:Name="Results">
-                <StackPanel Spacing="16">
-
-                    <TextBlock Text="Detected targets" Style="{StaticResource SectionLabelStyle}" />
-                    <StackPanel x:Name="TargetsPanel" Spacing="6" />
-
-                    <TextBlock Text="Add target" Style="{StaticResource SectionLabelStyle}" />
-                    <StackPanel x:Name="AddPanel" Spacing="6" />
-
-                    <TextBlock Text="Health" Style="{StaticResource SectionLabelStyle}" />
-                    <StackPanel x:Name="HealthPanel" Spacing="8" />
-
-                    <TextBlock Text="Logical dumps" Style="{StaticResource SectionLabelStyle}" />
-                    <StackPanel x:Name="DumpsPanel" Spacing="8" />
-                </StackPanel>
+                <StackPanel x:Name="ListPanel" Spacing="8" />
             </local:ResultArea>
         </local:PageStack>
     </ScrollViewer>

@@ -59,6 +59,7 @@ public sealed partial class S3BrowserPage : Page
         RefreshObjectsButton.IsEnabled = hasBucket;
         UploadObjectsButton.IsEnabled = hasBucket;
         EmptyAddProfileButton.Visibility = hasProfile ? Visibility.Collapsed : Visibility.Visible;
+        StorageRow.Visibility = BucketRow.Visibility = hasProfile ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task ReloadProfilesAsync(Guid? selectId = null)
@@ -69,8 +70,8 @@ public sealed partial class S3BrowserPage : Page
 
         if (_storageDoc.S3Profiles.Count == 0)
         {
-            PageKit.ShowEmptyCombo(S3ProfileCombo, "No S3 profiles yet");
-            PageKit.ShowEmptyCombo(BucketCombo, "Add an S3 profile first");
+            PageKit.ShowEmptyCombo(S3ProfileCombo, "No storage yet");
+            PageKit.ShowEmptyCombo(BucketCombo, "No storage yet");
             _suppressSelection = false;
             UpdateActionButtonsState();
             _allObjects.Clear();
@@ -112,11 +113,22 @@ public sealed partial class S3BrowserPage : Page
             return;
         }
 
+        // The files of another storage must not stay on screen: "Delete" on such a row would act on this one.
+        int gen = ++_gen;
         SetBusy(true);
+        ClearObjects();
+        _suppressSelection = true;
+        PageKit.ShowEmptyCombo(BucketCombo, "Reading…");
+        _suppressSelection = false;
+        UpdateActionButtonsState();
         S3StatusBar.IsOpen = false;
         try
         {
-            IReadOnlyList<S3BucketItem> buckets = await App.S3ClientService.ListBucketsAsync(profile);
+            List<string> buckets;
+            try { buckets = (await App.S3ClientService.ListBucketsAsync(profile)).Select(bucket => bucket.Name).ToList(); }
+            // A key for a single bucket may open that bucket, but not list all of them.
+            catch (Exception) when (profile.DefaultBucket.Length > 0) { buckets = [profile.DefaultBucket]; }
+            if (gen != _gen) return;
             _suppressSelection = true;
             BucketCombo.Items.Clear();
             if (buckets.Count == 0)
@@ -130,7 +142,7 @@ public sealed partial class S3BrowserPage : Page
                 int selected = 0;
                 for (int i = 0; i < buckets.Count; i++)
                 {
-                    string name = buckets[i].Name;
+                    string name = buckets[i];
                     BucketCombo.Items.Add(new ComboBoxItem { Content = name, Tag = name });
                     if (!string.IsNullOrEmpty(profile.DefaultBucket) && name.Equals(profile.DefaultBucket, StringComparison.OrdinalIgnoreCase))
                         selected = i;
@@ -153,17 +165,17 @@ public sealed partial class S3BrowserPage : Page
         }
         catch (Exception ex)
         {
+            if (gen != _gen) return;
             _suppressSelection = true;
-            PageKit.ShowEmptyCombo(BucketCombo, "No buckets loaded");
+            PageKit.ShowEmptyCombo(BucketCombo, "No buckets");
             _suppressSelection = false;
             UpdateActionButtonsState();
-            _allObjects.Clear();
-            ApplyFilter();
-            ShowStatus("S3 bucket list failed", PageKit.Why(ex), InfoBarSeverity.Error);
+            ClearObjects(failed: true);
+            ShowStatus("The buckets could not be read", PageKit.Why(ex), InfoBarSeverity.Error);
         }
         finally
         {
-            SetBusy(false);
+            if (gen == _gen) SetBusy(false);
         }
     }
 
@@ -177,28 +189,47 @@ public sealed partial class S3BrowserPage : Page
         await LoadObjectsAsync();
     }
 
+    /// <summary>Every reading gets a number. Only the newest one may fill the page.</summary>
+    private int _gen;
+    private bool _failed;
+    private (Guid Profile, string Bucket, string Prefix) _listed;
+
+    private void ClearObjects(bool failed = false)
+    {
+        _failed = failed;
+        _listed = default;
+        _allObjects.Clear();
+        ApplyFilter();
+    }
+
     private async Task LoadObjectsAsync()
     {
-        if (CurrentProfile is not { } profile || string.IsNullOrWhiteSpace(CurrentBucket)) return;
+        if (CurrentProfile is not { } profile || CurrentBucket is not { Length: > 0 } bucket) return;
 
+        int gen = ++_gen;
+        string prefix = PrefixBox.Text;
         SetBusy(true);
+        if (_listed != (profile.Id, bucket, prefix)) ClearObjects();
         try
         {
-            IReadOnlyList<S3ObjectItem> items = await App.S3ClientService.ListObjectsAsync(profile, CurrentBucket, PrefixBox.Text);
+            IReadOnlyList<S3ObjectItem> items = await App.S3ClientService.ListObjectsAsync(profile, bucket, prefix);
+            if (gen != _gen) return;
+            _listed = (profile.Id, bucket, prefix);
+            _failed = false;
             _allObjects.Clear();
             _allObjects.AddRange(items);
             ApplyFilter();
-            App.ViewModel.SetActivity($"S3 s3://{CurrentBucket}/{PrefixBox.Text} · {items.Count} item(s)");
+            App.ViewModel.SetActivity($"S3 s3://{bucket}/{prefix} · {items.Count} item(s)");
         }
         catch (Exception ex)
         {
-            _allObjects.Clear();
-            ApplyFilter();
-            ShowStatus("List objects failed", PageKit.Why(ex), InfoBarSeverity.Error);
+            if (gen != _gen) return;
+            ClearObjects(failed: true);
+            ShowStatus("The files could not be read", PageKit.Why(ex), InfoBarSeverity.Error);
         }
         finally
         {
-            SetBusy(false);
+            if (gen == _gen) SetBusy(false);
         }
     }
 
@@ -216,16 +247,16 @@ public sealed partial class S3BrowserPage : Page
 
         if (EmptyStatePanel is not null)
         {
-            bool empty = _filteredObjects.Count == 0 && !BusyRing.IsActive;
+            bool empty = _filteredObjects.Count == 0 && !BusyRing.IsActive && !_failed;
             EmptyStatePanel.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
             if (CurrentProfile is null)
-                EmptyStateText.Text = "Add an S3 profile (RustFS, MinIO, Cloudflare R2, AWS S3) to browse and manage buckets.";
+                EmptyStateText.Text = "Add your storage to see its files.";
             else if (CurrentBucket is null)
-                EmptyStateText.Text = "No buckets found — click '+ Bucket' to create one.";
+                EmptyStateText.Text = "There are no buckets yet. Choose New bucket in the menu above.";
             else if (_allObjects.Count == 0)
-                EmptyStateText.Text = "This bucket or prefix is empty — drag & drop files or folders here or click 'Upload'";
+                EmptyStateText.Text = "Nothing in here. Drop files here to upload them.";
             else
-                EmptyStateText.Text = $"No objects matching '{q}'";
+                EmptyStateText.Text = $"No files matching '{q}'";
         }
     }
 
@@ -620,7 +651,7 @@ public sealed partial class S3BrowserPage : Page
         S3Profile BuildCandidate() => new()
         {
             Id = existing?.Id ?? Guid.NewGuid(),
-            Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "S3 Profile" : nameBox.Text.Trim(),
+            Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "S3 storage" : nameBox.Text.Trim(),
             EndpointUrl = endpointBox.Text.Trim(),
             Region = string.IsNullOrWhiteSpace(regionBox.Text) ? "us-east-1" : regionBox.Text.Trim(),
             AccessKey = accessKeyBox.Text.Trim(),
@@ -676,7 +707,7 @@ public sealed partial class S3BrowserPage : Page
 
         ContentDialog dlg = new()
         {
-            Title = isEdit ? $"Edit S3 Profile — {existing!.Name}" : "Add S3-Compatible Profile",
+            Title = isEdit ? $"Edit {existing!.Name}" : "Add S3 storage",
             Content = new ScrollViewer { Content = panel, MaxHeight = 560 },
             PrimaryButtonText = "Save Profile",
             CloseButtonText = "Cancel",
@@ -705,7 +736,7 @@ public sealed partial class S3BrowserPage : Page
         if (CurrentProfile is not { } profile) return;
         ContentDialog confirm = new()
         {
-            Title = $"Remove S3 profile '{profile.Name}'?",
+            Title = $"Remove {profile.Name} from OpsDesk?",
             Content = "Remove saved S3 credentials from OpsDesk? Your buckets and objects are untouched.",
             PrimaryButtonText = "Remove",
             CloseButtonText = "Cancel",

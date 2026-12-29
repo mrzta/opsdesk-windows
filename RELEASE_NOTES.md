@@ -1,3 +1,13 @@
+### What's new (v2.2.14)
+
+- **Never on the wrong server:** *Files*, *Databases* and *S3 Storage* clear their list as soon as you pick another server or storage. Before, the old list stayed until the new one had answered, so *Delete* or *Dump* on an old row could go to the wrong place.
+- **Databases:** one list with the health of each database first. *Add…* is a small window, and databases you add yourself are kept.
+- **Files:** the server and this PC side by side, with nothing cut off. Tick files on either side and copy them across.
+- **S3 Storage:** a key that may only open one bucket now works. Enter that bucket with the storage.
+- **Fleet:** a new server is no longer marked with a warning only because it was never scanned.
+- **Simpler pages:** no more *Related* links that repeat the menu, fewer doubled buttons, and plainer words.
+- **Backup of your settings and cloud sync:** these now include your notification choices and the databases you added.
+
 ### What's new (v2.2.13)
 
 - **Backups, please update your sets:** scripts from earlier versions could delete backups, because only the newest snapshot of a whole set stayed for each day. OpsDesk now shows which sets are affected on *Backups*, and *Update now* replaces their scripts. Snapshots and passwords stay.

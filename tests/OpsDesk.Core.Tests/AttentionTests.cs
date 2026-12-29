@@ -50,12 +50,13 @@ public class AttentionTests : IDisposable
     }
 
     [Fact]
-    public void Unscanned_or_week_old_scan_is_stale_warning()
+    public void A_scan_gets_old_but_a_new_host_without_one_is_no_problem()
     {
         TriageResult never = Classify(FleetTriage.BuildFacts(null, None, NoJobs, Now));
-        Assert.Equal(TriageLevel.Warning, never.Level);
-        Assert.Contains("Scan stale", never.Reason);
-        Assert.Equal(TriageLevel.Warning, Classify(FleetTriage.BuildFacts(Scan(Now.AddDays(-8)), None, NoJobs, Now)).Level);
+        Assert.Equal(TriageLevel.Healthy, never.Level);
+        TriageResult old = Classify(FleetTriage.BuildFacts(Scan(Now.AddDays(-8)), None, NoJobs, Now));
+        Assert.Equal(TriageLevel.Warning, old.Level);
+        Assert.Equal("Security scan is 8 days old", old.Reason);
         Assert.Equal(TriageLevel.Healthy, Classify(FleetTriage.BuildFacts(Scan(Now.AddDays(-6)), None, NoJobs, Now)).Level);
     }
 

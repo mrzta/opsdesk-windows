@@ -110,7 +110,7 @@
 
                 <local:TabPage Header="Posture &amp; audit" Tag="Posture &amp; audit">
                     <StackPanel Spacing="8" Margin="0,8,0,0">
-                        <TextBlock Text="DOMAIN &amp; EMAIL POSTURE" Style="{StaticResource SectionLabelStyle}" />
+                        <TextBlock Text="Domain and email" Style="{StaticResource SectionLabelStyle}" />
                         <StackPanel x:Name="PosturePanel" Spacing="8" />
                     </StackPanel>
                 </local:TabPage>

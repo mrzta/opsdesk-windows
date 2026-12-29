@@ -5,73 +5,21 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:t="using:OpsDesk.Core.Transfers">
 
-    <Grid RowSpacing="12" Padding="24,16,24,24">
+    <Grid RowSpacing="8" Padding="24,16,24,16">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Header & Connection Picker -->
-        <StackPanel Spacing="10">
-            <StackPanel Spacing="2">
-                <TextBlock Text="Files" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="SubtitleText" Text="Copy files between this PC and your servers." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-
-            <Grid ColumnSpacing="6">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MaxWidth="520" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <ComboBox x:Name="ProfileCombo" HorizontalAlignment="Stretch" AutomationProperties.Name="Connection" PlaceholderText="No connections yet" SelectionChanged="OnProfileChanged" />
-                <Button Grid.Column="1" Content="Add connection…" Click="OnAddProfileClick" />
-                <Button x:Name="EditProfileButton" Grid.Column="2" Content="Edit" Click="OnEditProfileClick" IsEnabled="False" />
-                <Button x:Name="DeleteProfileButton" Grid.Column="3" Content="Remove" Click="OnDeleteProfileClick" IsEnabled="False" />
-            </Grid>
+        <StackPanel Spacing="2">
+            <TextBlock Text="Files" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock x:Name="SubtitleText" Text="Copy files between this PC and your servers." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
             <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
         </StackPanel>
 
-        <!-- Navigation, Filter & Action Bar -->
-        <StackPanel Grid.Row="1" Spacing="6">
-            <Grid ColumnSpacing="6">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Button x:Name="HomeButton" Content="Home" Click="OnHomeClick" ToolTipService.ToolTip="Go to your home folder" />
-                <Button x:Name="UpButton" Grid.Column="1" Content="Up" Click="OnUpClick" ToolTipService.ToolTip="Parent directory" />
-                <TextBox x:Name="PathBox" Grid.Column="2" Text="." KeyDown="OnPathKeyDown" PlaceholderText="Remote directory path (e.g. . or /var/www)" />
-                <Button x:Name="GoButton" Grid.Column="3" Content="Go" Click="OnGoClick" />
-                <Button x:Name="RefreshButton" Grid.Column="4" Content="Refresh" Click="OnRefreshClick" />
-            </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="6">
-                <DropDownButton x:Name="UploadButton" Content="Upload from PC" ToolTipService.ToolTip="Pick files or a folder on this PC and upload them to the current remote folder">
-                    <DropDownButton.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                            <MenuFlyoutItem Text="Choose files…" Click="OnUploadClick" />
-                            <MenuFlyoutItem Text="Choose folder…" Click="OnUploadFolderClick" />
-                        </MenuFlyout>
-                    </DropDownButton.Flyout>
-                </DropDownButton>
-                <Button x:Name="NewFolderButton" Content="New Folder" Click="OnNewFolderClick" />
-                <DropDownButton x:Name="BookmarksButton" Content="Bookmarks" ToolTipService.ToolTip="Saved folders for this profile">
-                    <DropDownButton.Flyout>
-                        <MenuFlyout x:Name="BookmarksFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnBookmarksOpening" />
-                    </DropDownButton.Flyout>
-                </DropDownButton>
-                <TextBox x:Name="FilterBox" Width="200" PlaceholderText="Filter files…" TextChanged="OnFilterChanged" />
-            </StackPanel>
-        </StackPanel>
-
         <!-- Status / Error Banner & Transfer Progress -->
-        <StackPanel Grid.Row="2" Spacing="8">
+        <StackPanel Grid.Row="1" Spacing="8">
             <ProgressBar x:Name="DirProgressBar" IsIndeterminate="True" Visibility="Collapsed" />
 
             <Border x:Name="TransferCard" Style="{StaticResource CardBorderStyle}" Padding="12,10" Visibility="Collapsed">
@@ -91,112 +39,150 @@
             <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="True" />
         </StackPanel>
 
-        <!-- Dual pane: remote listing (with drag & drop from Explorer) | transfer buttons | local folder -->
-        <Grid Grid.Row="3" x:Name="PanesGrid" ColumnSpacing="12" RowSpacing="12" SizeChanged="OnPanesSizeChanged">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="2*" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" MinWidth="280" />
-        </Grid.ColumnDefinitions>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+        <!-- The server and this PC side by side -->
+        <Grid Grid.Row="2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-        <Border
-            x:Name="RemotePane"
-            Grid.RowSpan="3"
-            Style="{StaticResource CardBorderStyle}"
-            Padding="12"
-            AllowDrop="True"
-            DragOver="OnFilesDragOver"
-            Drop="OnFilesDrop">
-            <Grid>
-                <ProgressRing x:Name="BusyRing" IsActive="False" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Width="36" Height="36" />
-
-                <StackPanel
-                    x:Name="EmptyFolderPanel"
-                    Visibility="Collapsed"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Spacing="8">
-                    <FontIcon Glyph="&#xE8B7;" FontSize="32" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
-                    <TextBlock x:Name="EmptyFolderText" Text="This folder is empty — drag &amp; drop files or folders here or click 'Upload from PC'" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                    <StackPanel x:Name="EmptyActionsRow" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Visibility="Collapsed">
-                        <Button Content="Add connection…" Style="{StaticResource AccentButtonStyle}" Click="OnAddProfileClick" />
-                        <Button Content="Discover SSH Hosts →" Click="OnOpenDiscoveryFromEmptyClick" />
-                    </StackPanel>
-                </StackPanel>
-
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto">
-                    <ItemsRepeater x:Name="FilesRepeater" ElementPrepared="OnRemoteRowPrepared">
-                        <ItemsRepeater.Layout>
-                            <StackLayout Spacing="6" />
-                        </ItemsRepeater.Layout>
-                        <ItemsRepeater.ItemTemplate>
-                            <DataTemplate x:DataType="t:RemoteFileEntry">
-                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,7" DoubleTapped="OnEntryDoubleTapped" Tag="{x:Bind}">
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="24" />
-                                            <ColumnDefinition Width="*" MinWidth="120" />
-                                            <ColumnDefinition Width="95" />
-                                            <ColumnDefinition Width="100" />
-                                            <ColumnDefinition Width="130" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <CheckBox MinWidth="0" Padding="0" Width="24" VerticalAlignment="Center" Click="OnRemoteRowCheckClick" Tag="{x:Bind}" AutomationProperties.Name="Select for transfer" />
-                                        <FontIcon Grid.Column="1" Glyph="{x:Bind IconGlyph}" FontSize="15" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                        <TextBlock Grid.Column="2" Text="{x:Bind Name}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="3" Text="{x:Bind Permissions}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                                        <TextBlock Grid.Column="4" Text="{x:Bind SizeDisplay}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        <TextBlock Grid.Column="5" Text="{x:Bind ModifiedDisplay}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                                        <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                            <Button Content="Open / Edit" Padding="8,3" FontSize="12" Click="OnOpenOrPreviewClick" Tag="{x:Bind}" />
-                                            <Button Content="Rename" Padding="8,3" FontSize="12" Click="OnRenameEntryClick" Tag="{x:Bind}" />
-                                            <Button Content="Download…" Padding="8,3" FontSize="12" Click="OnDownloadClick" Tag="{x:Bind}" ToolTipService.ToolTip="Download this file or folder (including everything inside it) to a location you choose" />
-                                            <Button Content="Delete" Padding="8,3" FontSize="12" Click="OnDeleteEntryClick" Tag="{x:Bind}" />
-                                            <Button Content="More ▾" Padding="8,3" FontSize="12">
-                                                <Button.Flyout>
-                                                    <MenuFlyout>
-                                                        <MenuFlyoutItem Text="Permissions (chmod)…" Click="OnPermissionsClick" Tag="{x:Bind}" />
-                                                        <MenuFlyoutItem Text="SHA-256 checksum…" Click="OnChecksumClick" Tag="{x:Bind}" />
-                                                        <MenuFlyoutItem Text="Folder size" Click="OnFolderSizeClick" Tag="{x:Bind}" />
-                                                        <MenuFlyoutItem Text="Copy path" Click="OnCopyPathClick" Tag="{x:Bind}" />
-                                                    </MenuFlyout>
-                                                </Button.Flyout>
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsRepeater.ItemTemplate>
-                    </ItemsRepeater>
-                </ScrollViewer>
-            </Grid>
-        </Border>
-
-        <!-- Transfer buttons act on the checked remote rows / selected local rows -->
-        <StackPanel x:Name="TransferButtons" Grid.Column="1" Grid.RowSpan="3" Spacing="8" VerticalAlignment="Center">
-            <TextBlock Text="Copy checked items" FontSize="12" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <Button x:Name="UploadSelectedButton" Content="← Upload selected" HorizontalAlignment="Stretch" Click="OnUploadSelectedClick" ToolTipService.ToolTip="Upload the selected items from the Local pane (right) to the current remote folder (left). Resumes interrupted files." />
-            <Button x:Name="DownloadSelectedButton" Content="Download selected →" HorizontalAlignment="Stretch" Click="OnDownloadSelectedClick" ToolTipService.ToolTip="Download the items ticked in the Remote pane (left) into the current Local folder (right). Resumes interrupted files." />
-            <CheckBox x:Name="VerifyChecksumBox" Content="Verify SHA-256" IsChecked="False" ToolTipService.ToolTip="After each file, compare the local SHA-256 with sha256sum on the server" />
-        </StackPanel>
-
-        <!-- Local pane -->
-        <Border x:Name="LocalPane" Grid.Column="2" Grid.RowSpan="3" Style="{StaticResource CardBorderStyle}" Padding="12">
+            <Border Style="{StaticResource CardBorderStyle}" Padding="12" AllowDrop="True" DragOver="OnFilesDragOver" Drop="OnFilesDrop">
             <Grid RowSpacing="8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="Local" FontWeight="SemiBold" />
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="ProfileCombo" HorizontalAlignment="Stretch" AutomationProperties.Name="Connection" PlaceholderText="No connections yet" SelectionChanged="OnProfileChanged" />
+                    <Button Grid.Column="1" Padding="8" AutomationProperties.Name="Connections and options" ToolTipService.ToolTip="Connections and options">
+                        <FontIcon Glyph="&#xE712;" FontSize="14" />
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem Text="Add a connection…" Click="OnAddProfileClick" />
+                                <MenuFlyoutItem x:Name="EditProfileButton" Text="Edit this connection…" Click="OnEditProfileClick" IsEnabled="False" />
+                                <MenuFlyoutItem x:Name="DeleteProfileButton" Text="Remove this connection…" Click="OnDeleteProfileClick" IsEnabled="False" />
+                                <MenuFlyoutSeparator />
+                                <ToggleMenuFlyoutItem x:Name="VerifyChecksumBox" Text="Check every copied file (SHA-256)" ToolTipService.ToolTip="After each file, compare it with the original" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </Grid>
+                <Grid Grid.Row="1" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="UpButton" Grid.Column="0" Padding="8" Click="OnUpClick" AutomationProperties.Name="Folder above" ToolTipService.ToolTip="Folder above">
+                        <FontIcon Glyph="&#xE74A;" FontSize="14" />
+                    </Button>
+                    <Button x:Name="HomeButton" Grid.Column="1" Padding="8" Click="OnHomeClick" AutomationProperties.Name="Home folder" ToolTipService.ToolTip="Home folder">
+                        <FontIcon Glyph="&#xE80F;" FontSize="14" />
+                    </Button>
+                    <TextBox x:Name="PathBox" Grid.Column="2" Text="." KeyDown="OnPathKeyDown" PlaceholderText="Folder on the server" AutomationProperties.Name="Folder on the server" />
+                    <Button x:Name="RefreshButton" Grid.Column="3" Padding="8" Click="OnRefreshClick" AutomationProperties.Name="Refresh" ToolTipService.ToolTip="Refresh">
+                        <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                    </Button>
+                    <Button x:Name="BookmarksButton" Grid.Column="4" Padding="8" AutomationProperties.Name="Bookmarks on the server" ToolTipService.ToolTip="Bookmarks">
+                        <FontIcon Glyph="&#xE734;" FontSize="14" />
+                        <Button.Flyout>
+                            <MenuFlyout x:Name="BookmarksFlyout" Placement="BottomEdgeAlignedRight" Opening="OnBookmarksOpening" />
+                        </Button.Flyout>
+                    </Button>
+                </Grid>
+                <Grid Grid.Row="2" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="FilterBox" PlaceholderText="Filter by name" AutomationProperties.Name="Filter by name" TextChanged="OnFilterChanged" />
+                    <Button x:Name="NewFolderButton" Grid.Column="1" Content="New folder…" Click="OnNewFolderClick" />
+                    <DropDownButton x:Name="UploadButton" Grid.Column="2" Content="Upload" ToolTipService.ToolTip="Choose files or a folder with Windows, or drop them on the list">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem Text="Files…" Click="OnUploadClick" />
+                                <MenuFlyoutItem Text="A folder…" Click="OnUploadFolderClick" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                </Grid>
+                <Grid Grid.Row="3">
+                    <ListView x:Name="RemoteList" SelectionMode="Multiple" SelectionChanged="OnRemoteSelectionChanged" DoubleTapped="OnRemoteDoubleTapped" PreviewKeyDown="OnRemoteKeyDown" AutomationProperties.Name="Files on the server">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="8,0,4,0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="t:RemoteFileEntry">
+                                <Grid ColumnSpacing="10" MinHeight="44" Margin="8,0,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="16" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+                                    <TextBlock Text="{x:Bind DetailsDisplay}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{x:Bind SizeDisplay}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button Grid.Column="3" Padding="8,6" Background="Transparent" BorderThickness="0" AutomationProperties.Name="More actions" ToolTipService.ToolTip="More actions">
+                                    <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                    <Button.Flyout>
+                                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                            <MenuFlyoutItem Text="Open" Click="OnOpenOrPreviewClick" Tag="{x:Bind}" />
+                                            <MenuFlyoutItem Text="Download…" Click="OnDownloadClick" Tag="{x:Bind}" />
+                                            <MenuFlyoutItem Text="Rename…" Click="OnRenameEntryClick" Tag="{x:Bind}" />
+                                            <MenuFlyoutItem Text="Delete…" Click="OnDeleteEntryClick" Tag="{x:Bind}" />
+                                            <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem Text="Copy path" Click="OnCopyPathClick" Tag="{x:Bind}" />
+                                            <MenuFlyoutItem Text="Permissions…" Click="OnPermissionsClick" Tag="{x:Bind}" />
+                                            <MenuFlyoutItem Text="Folder size" Click="OnFolderSizeClick" Tag="{x:Bind}" />
+                                            <MenuFlyoutItem Text="Checksum (SHA-256)…" Click="OnChecksumClick" Tag="{x:Bind}" />
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <ProgressRing x:Name="BusyRing" IsActive="False" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Width="36" Height="36" />
+                    <StackPanel x:Name="EmptyFolderPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="32" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptyFolderText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                        <StackPanel x:Name="EmptyActionsRow" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Visibility="Collapsed">
+                            <Button Content="Add a connection…" Style="{StaticResource AccentButtonStyle}" Click="OnAddProfileClick" />
+                            <Button Content="Find my servers" Click="OnOpenDiscoveryFromEmptyClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+                <Button x:Name="DownloadSelectedButton" Grid.Row="4" HorizontalAlignment="Stretch" Click="OnDownloadSelectedClick" />
+            </Grid>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="12">
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="This PC" FontWeight="SemiBold" Height="32" Padding="0,6,0,0" />
                 <Grid Grid.Row="1" ColumnSpacing="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -204,33 +190,49 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button Content="Up" Click="OnLocalUpClick" ToolTipService.ToolTip="Parent folder" />
-                    <TextBox x:Name="LocalPathBox" Grid.Column="1" KeyDown="OnLocalPathKeyDown" PlaceholderText="Local folder" MinWidth="80" />
-                    <Button Grid.Column="2" Content="Browse…" Click="OnLocalBrowseClick" />
-                    <DropDownButton Grid.Column="3" Content="★">
-                        <DropDownButton.Flyout>
+                    <Button Grid.Column="0" Padding="8" Click="OnLocalUpClick" AutomationProperties.Name="Folder above on this PC" ToolTipService.ToolTip="Folder above on this PC">
+                        <FontIcon Glyph="&#xE74A;" FontSize="14" />
+                    </Button>
+                    <TextBox x:Name="LocalPathBox" Grid.Column="1" KeyDown="OnLocalPathKeyDown" PlaceholderText="Folder on this PC" AutomationProperties.Name="Folder on this PC" />
+                    <Button Grid.Column="2" Padding="8" Click="OnLocalRefreshClick" AutomationProperties.Name="Refresh this PC" ToolTipService.ToolTip="Refresh this PC">
+                        <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                    </Button>
+                    <Button Grid.Column="3" Padding="8" AutomationProperties.Name="Bookmarks on this PC" ToolTipService.ToolTip="Bookmarks">
+                        <FontIcon Glyph="&#xE734;" FontSize="14" />
+                        <Button.Flyout>
                             <MenuFlyout x:Name="LocalBookmarksFlyout" Placement="BottomEdgeAlignedRight" Opening="OnLocalBookmarksOpening" />
-                        </DropDownButton.Flyout>
-                    </DropDownButton>
+                        </Button.Flyout>
+                    </Button>
                 </Grid>
-                <ListView x:Name="LocalList" Grid.Row="2" SelectionMode="Extended" IsDoubleTapEnabled="True" DoubleTapped="OnLocalDoubleTapped">
+                <Button Grid.Row="2" Content="Choose a folder…" Click="OnLocalBrowseClick" />
+                <ListView x:Name="LocalList" Grid.Row="3" SelectionMode="Multiple" SelectionChanged="OnLocalSelectionChanged" DoubleTapped="OnLocalDoubleTapped" PreviewKeyDown="OnLocalKeyDown" AutomationProperties.Name="Files on this PC">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="8,0,8,0" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="t:LocalFileEntry">
-                            <Grid ColumnSpacing="8" Padding="0,2">
+                            <Grid ColumnSpacing="10" MinHeight="44" Margin="8,0,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <FontIcon Glyph="{x:Bind IconGlyph}" FontSize="16" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+                                    <TextBlock Text="{x:Bind ModifiedDisplay}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
                                 <TextBlock Grid.Column="2" Text="{x:Bind SizeDisplay}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+                <Button x:Name="UploadSelectedButton" Grid.Row="4" HorizontalAlignment="Stretch" Click="OnUploadSelectedClick" />
             </Grid>
-        </Border>
+            </Border>
         </Grid>
     </Grid>
 </Page>

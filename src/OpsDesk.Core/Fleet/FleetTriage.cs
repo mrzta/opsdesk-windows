@@ -60,7 +60,8 @@ public static class FleetTriage
 
     /// <summary>
     /// Attention rules: Critical finding → Critical, High → Warning, Medium/Low stay in the posture view, accepted risks are
-    /// ignored, no scan or one older than 7 days → "Scan stale", every unacknowledged failed job → Warning.
+    /// ignored, a scan older than 7 days → Warning, every unacknowledged failed job → Warning. A host that was never
+    /// scanned is no problem by itself: the Security tile and page say so.
     /// </summary>
     public static AttentionFacts BuildFacts(
         Security.SecuritySummary? scan, IReadOnlySet<string> accepted, IReadOnlyList<FailedJob> failedJobs, DateTimeOffset now)
@@ -81,9 +82,8 @@ public static class FleetTriage
             high = scan.HighIssues;
         }
 
-        string? stale = scan is null
-            ? "Scan stale · never scanned"
-            : now - scan.ScannedAt > ScanStaleAfter ? $"Scan stale · {(int)(now - scan.ScannedAt).TotalDays} days old" : null;
+        string? stale = scan is not null && now - scan.ScannedAt > ScanStaleAfter
+            ? $"Security scan is {(int)(now - scan.ScannedAt).TotalDays} days old" : null;
 
         string? jobSummary = failedJobs.Count == 0 ? null
             : failedJobs.Count == 1 ? $"{failedJobs[0].Job} failed"

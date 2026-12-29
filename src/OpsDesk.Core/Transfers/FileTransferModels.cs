@@ -78,6 +78,7 @@ public sealed record RemoteFileEntry(
     public override string ToString() => $"{Name}, {SizeDisplay}";
     public string SizeDisplay => IsDirectory ? "Folder" : DiskMetric.FormatBytes(SizeBytes);
     public string ModifiedDisplay => ModifiedUtc == default ? "—" : ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+    public string DetailsDisplay => string.Join(" · ", new[] { Permissions, ModifiedDisplay }.Where(part => part is not (null or "" or "—")));
     public string IconGlyph => IsDirectory ? "\uE8B7" : "\uE8A5";
 }
 

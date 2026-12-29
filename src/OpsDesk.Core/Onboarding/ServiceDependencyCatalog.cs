@@ -1,11 +1,5 @@
 namespace OpsDesk.Core.Onboarding;
 
-public sealed record NavReference(
-    string Label,
-    string PageTag,
-    string? TopicId = null,
-    string? Description = null);
-
 public sealed record ServicePrerequisite(
     string Id,
     string Title,
@@ -22,12 +16,10 @@ public sealed record PrerequisiteEvaluation(
 
 public sealed record ServiceReferenceProfile(
     string PageTag,
-    IReadOnlyList<ServicePrerequisite> Prerequisites,
-    IReadOnlyList<NavReference> Related);
+    IReadOnlyList<ServicePrerequisite> Prerequisites);
 
 /// <summary>
-/// Central map of preconditions (e.g. hosts, KeePass, SSH keys, alert webhook) and
-/// contextual cross-page navigation links used across pages and dialogs.
+/// What a page needs before it is of use (hosts, KeePass, SSH keys, alert webhook).
 /// </summary>
 public static class ServiceDependencyGraph
 {
@@ -88,166 +80,32 @@ public static class ServiceDependencyGraph
     public static IReadOnlyDictionary<string, ServiceReferenceProfile> AllProfiles { get; } =
         new Dictionary<string, ServiceReferenceProfile>(StringComparer.OrdinalIgnoreCase)
         {
-            ["dashboard"] = new("dashboard", [KeePassPrereq, SshKeysPrereq],
-            [
-                new("Discover & Import", "discover", "hosts"),
-                new("KeePass", "keepass", "keepass"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("SSH Tunnels", "tunnels", "tunnels"),
-                new("Setup guide", "setup")
-            ]),
-            ["hosts"] = new("dashboard", [KeePassPrereq, SshKeysPrereq],
-            [
-                new("Discover & Import", "discover", "hosts"),
-                new("KeePass", "keepass", "keepass"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("SSH Tunnels", "tunnels", "tunnels")
-            ]),
-            ["keepass"] = new("keepass", [],
-            [
-                new("Fleet", "dashboard", "hosts"),
-                new("Discover & Import", "discover", "hosts"),
-                new("Files (SFTP / FTP)", "files"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("Setup: KeePass", "setup", "keepass")
-            ]),
-            ["discover"] = new("discover", [KeePassPrereq],
-            [
-                new("Fleet", "dashboard", "hosts"),
-                new("KeePass", "keepass", "keepass"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("SSH Tunnels", "tunnels", "tunnels")
-            ]),
-            ["terminal"] = new("terminal", [HostsRequired, KeePassPrereq],
-            [
-                new("SSH Tunnels", "tunnels", "tunnels"),
-                new("Files (SFTP / FTP)", "files"),
-                new("KeePass", "keepass", "keepass"),
-                new("Security", "security", "security"),
-                new("Setup: Terminal", "setup", "terminal")
-            ]),
-            ["tunnels"] = new("tunnels", [HostsRequired],
-            [
-                new("SSH Terminal", "terminal", "terminal"),
-                new("Security (127.0.0.1 advice)", "security", "security"),
-                new("Docker", "docker", "docker"),
-                new("Proxmox (:8006)", "proxmox", "proxmox"),
-                new("Setup: Tunnels", "setup", "tunnels")
-            ]),
-            ["docker"] = new("docker", [HostsRequired],
-            [
-                new("SSH Tunnels", "tunnels", "tunnels"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("Security", "security", "security"),
-                new("Backups", "backups", "backups"),
-                new("Databases", "databases", "databases"),
-                new("Setup: Docker", "setup", "docker")
-            ]),
-            ["k8s"] = new("k8s", [HostsRequired],
-            [
-                new("Docker", "docker", "docker"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("SSH Tunnels", "tunnels", "tunnels"),
-                new("Backups", "backups", "backups"),
-                new("Certificates & DNS", "certs", "certs"),
-                new("Monitors", "monitors", "monitors"),
-                new("Setup: Docker", "setup", "docker")
-            ]),
-            ["proxmox"] = new("proxmox", [HostsRequired],
-            [
-                new("SSH Tunnels (:8006)", "tunnels", "tunnels"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("Backups", "backups", "backups"),
-                new("Setup: Proxmox", "setup", "proxmox")
-            ]),
-            ["backups"] = new("backups", [HostsRequired, AlertsWebhookPrereq],
-            [
-                new("Alerts", "alerts", "alerts"),
-                new("Databases (dump hooks)", "databases", "databases"),
-                new("S3 Storage", "s3"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("Setup: Backups", "setup", "backups")
-            ]),
-            ["databases"] = new("databases", [HostsRequired],
-            [
-                new("Backups (logical dumps)", "backups", "backups"),
-                new("Docker", "docker", "docker"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("Setup: Databases", "setup", "databases")
-            ]),
-            ["security"] = new("security", [HostsRequired],
-            [
-                new("Fleet", "dashboard", "hosts"),
-                new("AI Ops", "ai", "ai"),
-                new("Files", "files"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("SSH Tunnels", "tunnels", "tunnels"),
-                new("Alerts", "alerts", "alerts"),
-                new("Certificates", "certs", "certs"),
-                new("Setup: Security", "setup", "security")
-            ]),
-            ["files"] = new("files", [KeePassPrereq],
-            [
-                new("Fleet", "dashboard", "hosts"),
-                new("KeePass", "keepass", "keepass"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("S3 Storage", "s3")
-            ]),
-            ["certs"] = new("certs", [DnsProviderPrereq, AlertsWebhookPrereq],
-            [
-                new("Monitors", "monitors", "monitors"),
-                new("Alerts", "alerts", "alerts"),
-                new("Security", "security", "security"),
-                new("Backups", "backups", "backups"),
-                new("Databases", "databases", "databases"),
-                new("Setup: Certificates", "setup", "certs")
-            ]),
-            ["monitors"] = new("monitors", [AlertsWebhookPrereq],
-            [
-                new("Alerts", "alerts", "alerts"),
-                new("Certificates", "certs", "certs"),
-                new("Setup: Monitors", "setup", "monitors")
-            ]),
-            ["alerts"] = new("alerts", [],
-            [
-                new("Monitors", "monitors", "monitors"),
-                new("Backups", "backups", "backups"),
-                new("Certificates", "certs", "certs"),
-                new("Setup: Alerts", "setup", "alerts")
-            ]),
-            ["fleet"] = new("fleet", [HostsRequired],
-            [
-                new("Fleet", "dashboard", "hosts"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("Backups", "backups", "backups"),
-                new("Activity", "activity")
-            ]),
-            ["activity"] = new("activity", [],
-            [
-                new("Alerts", "alerts", "alerts"),
-                new("Monitors", "monitors", "monitors"),
-                new("Fleet", "dashboard", "hosts")
-            ]),
-            ["ai"] = new("ai", [AiConfiguredPrereq],
-            [
-                new("Fleet", "dashboard", "hosts"),
-                new("SSH Terminal", "terminal", "terminal"),
-                new("SSH Tunnels (for 127.0.0.1 Open WebUI/Ollama)", "tunnels", "tunnels"),
-                new("Security", "security", "security"),
-                new("Setup: AI Ops", "setup", "ai")
-            ]),
-            ["s3"] = new("s3", [],
-            [
-                new("Backups", "backups", "backups"),
-                new("Files (SFTP / FTP)", "files"),
-                new("Fleet", "dashboard", "hosts")
-            ])
+            ["dashboard"] = new("dashboard", [KeePassPrereq, SshKeysPrereq]),
+            ["hosts"] = new("dashboard", [KeePassPrereq, SshKeysPrereq]),
+            ["keepass"] = new("keepass", []),
+            ["discover"] = new("discover", [KeePassPrereq]),
+            ["terminal"] = new("terminal", [HostsRequired, KeePassPrereq]),
+            ["tunnels"] = new("tunnels", [HostsRequired]),
+            ["docker"] = new("docker", [HostsRequired]),
+            ["k8s"] = new("k8s", [HostsRequired]),
+            ["proxmox"] = new("proxmox", [HostsRequired]),
+            ["backups"] = new("backups", [HostsRequired, AlertsWebhookPrereq]),
+            ["databases"] = new("databases", [HostsRequired]),
+            ["security"] = new("security", [HostsRequired]),
+            ["files"] = new("files", [KeePassPrereq]),
+            ["certs"] = new("certs", [DnsProviderPrereq, AlertsWebhookPrereq]),
+            ["monitors"] = new("monitors", [AlertsWebhookPrereq]),
+            ["alerts"] = new("alerts", []),
+            ["fleet"] = new("fleet", [HostsRequired]),
+            ["activity"] = new("activity", []),
+            ["ai"] = new("ai", [AiConfiguredPrereq]),
+            ["s3"] = new("s3", [])
         };
 
     public static ServiceReferenceProfile GetProfile(string pageTag) =>
         AllProfiles.TryGetValue(pageTag, out ServiceReferenceProfile? profile)
             ? profile
-            : new ServiceReferenceProfile(pageTag, [], []);
+            : new ServiceReferenceProfile(pageTag, []);
 
     public static IReadOnlyList<PrerequisiteEvaluation> Evaluate(string pageTag, OnboardingFacts facts)
     {

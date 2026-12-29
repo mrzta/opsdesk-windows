@@ -20,7 +20,7 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="14" Padding="0,0,6,16">
                     <StackPanel Spacing="2">
-                        <TextBlock Text="AI Backend &amp; Context" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="AI settings" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock Text="Use OpenAI, OpenRouter, Gemini, Open WebUI, OpenCode, Groq, Ollama, LM Studio, or Hermes over SSH." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                     </StackPanel>
 
@@ -69,8 +69,8 @@
                             <TextBox x:Name="SystemPromptBox" Header="System Prompt" AcceptsReturn="True" TextWrapping="Wrap" Height="88" ScrollViewer.VerticalScrollBarVisibility="Auto" />
 
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Style="{StaticResource AccentButtonStyle}" Content="Save Config" Click="OnSaveConfigClick" />
-                                <Button x:Name="TestApiButton" Content="Test Backend" Click="OnTestApiClick" />
+                                <Button Style="{StaticResource AccentButtonStyle}" Content="Save" Click="OnSaveConfigClick" />
+                                <Button x:Name="TestApiButton" Content="Test" Click="OnTestApiClick" />
                                 <ProgressRing x:Name="ConfigBusyRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
                             </StackPanel>
 
@@ -80,8 +80,8 @@
 
                     <Border Style="{StaticResource CardBorderStyle}">
                         <StackPanel Spacing="6">
-                            <TextBlock Text="Context Shared With AI" FontWeight="SemiBold" />
-                            <TextBlock Text="Choose which live infrastructure telemetry is attached to prompts:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="What the AI may see" FontWeight="SemiBold" />
+                            <TextBlock Text="Sent along with your questions:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             <CheckBox x:Name="IncludeMetricsCheck" Content="Live CPU, RAM, Disk &amp; Network I/O" IsChecked="True" />
                             <CheckBox x:Name="IncludeAuditCheck" Content="Hardware, RAID, SMART &amp; Warnings" IsChecked="True" />
                             <CheckBox x:Name="IncludeDockerCheck" Content="Docker Containers &amp; Compose Stacks" IsChecked="True" />
@@ -107,7 +107,7 @@
             <StackPanel Spacing="8">
                 <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="AI Ops Assistant" Style="{StaticResource TitleTextBlockStyle}" />
+                        <TextBlock Text="AI Ops" Style="{StaticResource TitleTextBlockStyle}" />
                         <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,2" VerticalAlignment="Center">
                             <TextBlock x:Name="BackendBadgeText" Text="AI Ops" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="320" />
                         </Border>
@@ -119,16 +119,14 @@
                     <StackPanel Orientation="Horizontal" Spacing="8" Padding="0,0,0,2">
                         <ComboBox x:Name="TargetHostCombo" Width="210" PlaceholderText="Select host context" VerticalAlignment="Center" ToolTipService.ToolTip="Infrastructure context attached to prompts" />
 
-                        <Button Content="Setup AI…" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnOpenAiSetupClick" />
-
-                        <ToggleButton AutomationProperties.Name="Backend and context" x:Name="ConfigToggleBtn" VerticalAlignment="Center" Click="OnToggleConfigClick">
+                        <ToggleButton AutomationProperties.Name="AI settings" x:Name="ConfigToggleBtn" VerticalAlignment="Center" Click="OnToggleConfigClick">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon Glyph="&#xE713;" FontSize="13" />
-                                <TextBlock Text="Backend &amp; Context" />
+                                <TextBlock Text="Settings" />
                             </StackPanel>
                         </ToggleButton>
 
-                        <Button Content="Clear Chat" VerticalAlignment="Center" Click="OnClearChatClick" />
+                        <Button x:Name="ClearChatButton" Content="Clear chat" VerticalAlignment="Center" Click="OnClearChatClick" />
                     </StackPanel>
                 </ScrollViewer>
             </StackPanel>
@@ -136,13 +134,13 @@
             <!-- Context Nav & Quick Prompts -->
             <StackPanel Grid.Row="1" Spacing="8">
                 <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
-                <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="QuickPrompts" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                     <StackPanel Orientation="Horizontal" Spacing="8" Padding="0,0,0,2">
-                        <Button Content="Audit &amp; Risks" Click="OnQuickPromptClick" Tag="Review the attached server metrics and audit data. Highlight the top risks, bottlenecks, and concrete next steps." />
-                        <Button Content="Explain Load" Click="OnQuickPromptClick" Tag="Analyze current CPU, memory, load average, and top processes. What is driving load right now and is anything abnormal?" />
-                        <Button Content="Check Backups" Click="OnQuickPromptClick" Tag="Review all backup jobs, timers, and RAID status. Are backups healthy and what should be improved?" />
-                        <Button Content="Docker Health" Click="OnQuickPromptClick" Tag="Inspect all Docker containers and Compose stacks. Flag any restarting, unhealthy, or stopped containers and suggest fixes." />
-                        <Button Content="Security Review" Click="OnQuickPromptClick" Tag="Review SSH hardening, firewall, listening ports, and security posture. Suggest safe hardening improvements." />
+                        <Button Content="What needs attention?" Click="OnQuickPromptClick" Tag="Review the attached server metrics and audit data. Highlight the top risks, bottlenecks, and concrete next steps." />
+                        <Button Content="Why is it busy?" Click="OnQuickPromptClick" Tag="Analyze current CPU, memory, load average, and top processes. What is driving load right now and is anything abnormal?" />
+                        <Button Content="Are my backups fine?" Click="OnQuickPromptClick" Tag="Review all backup jobs, timers, and RAID status. Are backups healthy and what should be improved?" />
+                        <Button Content="Are my containers fine?" Click="OnQuickPromptClick" Tag="Inspect all Docker containers and Compose stacks. Flag any restarting, unhealthy, or stopped containers and suggest fixes." />
+                        <Button Content="Is it secure?" Click="OnQuickPromptClick" Tag="Review SSH hardening, firewall, listening ports, and security posture. Suggest safe hardening improvements." />
                     </StackPanel>
                 </ScrollViewer>
             </StackPanel>
@@ -189,22 +187,13 @@
 
                         <Border x:Name="UnconfiguredAiCard" Style="{StaticResource CardBorderStyle}" Visibility="Collapsed" Margin="0,6,0,0">
                             <StackPanel Spacing="10">
-                                <TextBlock Text="Connect an AI provider (API key or local model)" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                <TextBlock Text="OpsDesk does not bundle a cloud key. Provide your own API key (stored encrypted with Windows DPAPI) or point to local Ollama / LM Studio / self-hosted Open WebUI." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
-                                <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Padding="0,0,0,2">
-                                        <Button Content="Guided AI Setup…" Style="{StaticResource AccentButtonStyle}" Click="OnOpenAiSetupClick" />
-                                        <Button Content="OpenAI" Tag="OpenAI" Click="OnQuickPresetSetupClick" />
-                                        <Button Content="OpenRouter" Tag="OpenRouter" Click="OnQuickPresetSetupClick" />
-                                        <Button Content="Open WebUI" Tag="OpenWebUi" Click="OnQuickPresetSetupClick" />
-                                        <Button Content="OpenCode" Tag="OpenCode" Click="OnQuickPresetSetupClick" />
-                                        <Button Content="Ollama (Local)" Tag="Ollama" Click="OnQuickPresetSetupClick" />
-                                    </StackPanel>
-                                </ScrollViewer>
+                                <TextBlock Text="Connect an AI first" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                <TextBlock Text="Use your own key for a service such as OpenAI, OpenRouter or Gemini, or a model that runs on your own computer. The key is stored encrypted on this PC." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                                <Button Content="Set up…" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnOpenAiSetupClick" />
                             </StackPanel>
                         </Border>
 
-                        <HyperlinkButton x:Name="ConfiguredSetupLink" Content="Switch AI provider / API key…" HorizontalAlignment="Center" Visibility="Collapsed" Click="OnOpenAiSetupClick" />
+                        <HyperlinkButton x:Name="ConfiguredSetupLink" Content="Use another AI or key…" HorizontalAlignment="Center" Visibility="Collapsed" Click="OnOpenAiSetupClick" />
                     </StackPanel>
 
                     <!-- Messages List -->

@@ -18,6 +18,7 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        PageKit.HideWhenEmpty(StartupStatus);
         NavigationCacheMode = NavigationCacheMode.Required;
         Loaded += (_, _) => { LoadGeneral(); LoadLogSettings(); LoadAbout(); RetentionHost.Content = RetentionPanel.Build(); UpdateEncryptionLine(); UiSafe.Fire(LoadCloudSyncAsync(), "SettingsCloudSync"); };
             }

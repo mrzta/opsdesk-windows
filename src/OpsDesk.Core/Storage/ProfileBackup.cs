@@ -26,7 +26,7 @@ public static class ProfileBackup
         "domain-expiry.json", "ddns-watches.json", "dns-posture.json", "acme-health.json", "ai-config.json",
         "retention.json", "onboarding.json", "known_hosts.json", "security.json",
         "logging.json", "schedules.json", "security-summary.json", "keepass.json", "ui-settings.json",
-        "sidebar.json", "detected-services.json", "backup-sets.json"
+        "sidebar.json", "detected-services.json", "backup-sets.json", "databases.json", "notifications.json"
     ];
 
     /// <summary>Largest backup file accepted on any path (export, upload, download, restore).</summary>

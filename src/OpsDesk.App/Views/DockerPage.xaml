@@ -55,7 +55,7 @@
                     <StackPanel x:Name="VolumePanel" Spacing="2" />
 
                     <StackPanel x:Name="NetworkSection" Spacing="6" Visibility="Collapsed">
-                        <TextBlock Text="NETWORKS &amp; ADDRESS CLASHES" Style="{StaticResource SectionLabelStyle}" />
+                        <TextBlock Text="Networks and address clashes" Style="{StaticResource SectionLabelStyle}" />
                         <StackPanel x:Name="NetworkPanel" Spacing="4" />
                     </StackPanel>
 
@@ -73,7 +73,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="PODMAN &amp; QUADLET" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center" />
+                            <TextBlock Text="Podman and Quadlet" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center" />
                             <Button Grid.Column="1" Content="New Quadlet…" Click="OnNewQuadletClick" />
                         </Grid>
                         <StackPanel x:Name="PodmanPanel" Spacing="4" />

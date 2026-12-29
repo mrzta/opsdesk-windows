@@ -20,6 +20,7 @@ public sealed partial class DiscoveryPage : Page
     public DiscoveryPage()
     {
         InitializeComponent();
+        foreach (TextBlock status in new[] { ScanStatus, TransferStatus, DetectStatus, KeysSummaryText }) PageKit.HideWhenEmpty(status);
         Loaded += (_, _) =>
         {
             RefreshLocalKeys();

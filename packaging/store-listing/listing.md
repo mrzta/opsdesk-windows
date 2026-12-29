@@ -24,14 +24,18 @@ No OpsDesk account, no analytics, no telemetry, no ads. Data stays on your PC un
 
 **Keywords:** ssh, linux, docker, kubernetes, devops, sysadmin, server, monitoring, backup, restic, proxmox, homelab
 
-**What's new (2.2.13):**
+**What's new (2.2.14):**
+- Files, Databases and S3 Storage never show the list of another server while a new one is being read
+- Databases: one list with the health first, and databases you add are kept
+- Files: the server and this PC side by side
+- Simpler pages with plainer words
 - Backups: scripts from earlier versions could delete backups. Open Backups and choose Update now for the sets it names
 - Restores, database dumps and interrupted backups are more reliable
 - The terminal uses the whole page, scrolls back and finds text
 - A command is never sent twice when the connection drops
 - Questions before a change are one short sentence; the script is one click away
 - Actions that change nothing, like previewing a backup, start right away
-- Backups, databases and security have clearer pages. Open each installed backup set once with Edit and Save, so its server gets the new scripts
+- Backups and security have clearer pages
 - The Email page is gone
 - Pages now say when a server could not be read, instead of showing a zero
 - Snooze also works for backups, DNS and security, and all notification settings are together on Alerts

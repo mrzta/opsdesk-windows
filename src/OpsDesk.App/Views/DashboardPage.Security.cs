@@ -36,7 +36,7 @@ public sealed partial class DashboardPage
         var head = new Grid { ColumnSpacing = 10 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(PageKit.Text("Security posture", 11, true, PageKit.Muted, wrap: false));
+        head.Children.Add(PageKit.Text("Security", 14, true, wrap: false));
 
         var scanAll = new Button
         {
@@ -45,14 +45,14 @@ public sealed partial class DashboardPage
             Padding = new Thickness(10, 3, 10, 3),
             FontSize = 12
         };
-        scanAll.Click += (_, _) => UiSafe.Fire(ScanAllAsync(), "DashboardScanAll");
+        scanAll.Click += (_, _) => UiSafe.Fire(ScanAsync(App.ViewModel.AllHosts), "DashboardScanAll");
         Grid.SetColumn(scanAll, 1);
         head.Children.Add(scanAll);
         panel.Children.Add(head);
 
         if (rows.Count == 0)
         {
-            panel.Children.Add(PageKit.Text("No scans yet. A scan is read-only: it checks SSH hardening, firewall, fail2ban/CrowdSec and exposed ports.", 12, fg: PageKit.Muted));
+            panel.Children.Add(PageKit.Text("Not scanned yet. A scan changes nothing: it looks at SSH, the firewall, open ports, updates and attacks.", 12, fg: PageKit.Muted));
         }
         else
         {
@@ -66,47 +66,27 @@ public sealed partial class DashboardPage
         }
 
         var scannedIds = rows.Select(r => r.HostId).ToHashSet();
-        foreach (HostCardViewModel unscanned in hosts.Where(h => !scannedIds.Contains(h.Id)))
-            panel.Children.Add(BuildUnscannedRow(unscanned));
+        List<HostCardViewModel> unscanned = hosts.Where(h => !scannedIds.Contains(h.Id)).ToList();
+        if (rows.Count > 0 && unscanned.Count > 0) panel.Children.Add(BuildUnscannedRow(unscanned));
 
         SecurityCardHost.Children.Add(PageKit.Card(panel));
         SecurityCardHost.Visibility = Visibility.Visible;
     }
 
-    private UIElement BuildUnscannedRow(HostCardViewModel host)
+    private Grid BuildUnscannedRow(IReadOnlyList<HostCardViewModel> hosts)
     {
         var row = new Grid { ColumnSpacing = 12 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var grade = PageKit.Text("—", 20, true, PageKit.Muted, wrap: false);
-        grade.VerticalAlignment = VerticalAlignment.Center;
-        row.Children.Add(grade);
-        var info = PageKit.Text($"{host.Name}  ·  Not scanned", 13, true, wrap: false);
+        TextBlock info = PageKit.Text("Not scanned yet: " + string.Join(", ", hosts.Select(h => h.Name)), 12, fg: PageKit.Muted, wrap: false);
+        info.TextTrimming = TextTrimming.CharacterEllipsis;
         info.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(info, 1);
         row.Children.Add(info);
-        var scan = PageKit.LinkButton("Scan now", () => UiSafe.Fire(ScanOneAsync(host), "DashboardScanOne"));
+        HyperlinkButton scan = PageKit.LinkButton("Scan now", () => UiSafe.Fire(ScanAsync(hosts), "DashboardScanNew"));
         scan.IsEnabled = !_securityScanning;
-        Grid.SetColumn(scan, 2);
+        Grid.SetColumn(scan, 1);
         row.Children.Add(scan);
         return row;
-    }
-
-    private async Task ScanOneAsync(HostCardViewModel host)
-    {
-        if (_securityScanning) return;
-        _securityScanning = true;
-        _scanProgress = $"Scanning {host.Name}…";
-        BuildSecurityCard();
-        try { await App.Security.ScanAsync(new[] { host }); }
-        catch (Exception ex) { AppLog.Warn("Security", LogEvents.ActionFailed, $"Scan of {host.Name} failed: {ex.Message}"); }
-        finally
-        {
-            _securityScanning = false;
-            _scanProgress = null;
-            BuildSecurityCard();
-        }
     }
 
     private static UIElement BuildSecurityRow(HostCardViewModel host, SecuritySummary s)
@@ -147,14 +127,14 @@ public sealed partial class DashboardPage
     }
 
     /// <summary>One host at a time: keeps sudo prompts and SSH sessions from piling up.</summary>
-    private async Task ScanAllAsync()
+    private async Task ScanAsync(IEnumerable<HostCardViewModel> hosts)
     {
         if (_securityScanning) return;
         _securityScanning = true;
         try
         {
-            List<HostCardViewModel> targets = App.ViewModel.AllHosts.Where(h => h.IsOnline).ToList();
-            if (targets.Count == 0) targets = App.ViewModel.AllHosts.ToList();
+            List<HostCardViewModel> all = hosts.ToList(), targets = all.Where(h => h.IsOnline).ToList();
+            if (targets.Count == 0) targets = all;
             for (int i = 0; i < targets.Count; i++)
             {
                 _scanProgress = $"Scanning {i + 1}/{targets.Count}…";

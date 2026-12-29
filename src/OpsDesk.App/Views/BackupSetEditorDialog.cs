@@ -261,6 +261,10 @@ public static class BackupSetEditorDialog
             _container = new TextBox { Text = source.Container, PlaceholderText = "container" };
             _database = new TextBox { Text = source.Database, PlaceholderText = "database" };
             _path = new TextBox { Text = source.Path, PlaceholderText = "absolute path" };
+            bool file = source.Kind is BackupSourceKind.Path or BackupSourceKind.Sqlite, database = source.Kind is BackupSourceKind.Postgres or BackupSourceKind.MariaDb or BackupSourceKind.MySql or BackupSourceKind.Mongo;
+            _path.Visibility = file ? Visibility.Visible : Visibility.Collapsed;
+            _database.Visibility = database ? Visibility.Visible : Visibility.Collapsed;
+            _container.Visibility = database || source.Kind == BackupSourceKind.Redis ? Visibility.Visible : Visibility.Collapsed;
             View = Build();
         }
 

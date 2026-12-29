@@ -55,13 +55,6 @@ public class ServiceDependencyTests
                 if (prereq.TargetTopicId is not null)
                     Assert.NotNull(OnboardingCatalog.Find(prereq.TargetTopicId));
             }
-
-            foreach (NavReference link in profile.Related)
-            {
-                Assert.Contains(link.PageTag, ValidPageTags);
-                if (link.TopicId is not null)
-                    Assert.NotNull(OnboardingCatalog.Find(link.TopicId));
-            }
         }
     }
 

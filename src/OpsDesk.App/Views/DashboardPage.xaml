@@ -46,7 +46,7 @@
 
                 <StackPanel Spacing="4">
                     <TextBlock Text="Fleet" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="What needs attention first, then every host. Live health across your Linux servers" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <TextBlock Text="Your servers, live. What needs attention comes first." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <ScrollViewer x:Name="DashActions" Grid.Column="1" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center">
@@ -227,9 +227,6 @@
                     </ItemsRepeater>
                 </StackPanel>
             </Border>
-
-            <!-- Security posture (built in DashboardPage.Security.cs) -->
-            <StackPanel x:Name="SecurityCardHost" Visibility="Collapsed" />
 
             <!-- Empty State -->
             <Border Style="{StaticResource CardBorderStyle}" Visibility="{x:Bind ViewModel.EmptyStateVisibility, Mode=OneWay}" Padding="40">
@@ -427,6 +424,9 @@
                     </DataTemplate>
                 </ItemsRepeater.ItemTemplate>
             </ItemsRepeater>
+
+            <!-- Security posture (built in DashboardPage.Security.cs) -->
+            <StackPanel x:Name="SecurityCardHost" Visibility="Collapsed" />
         </StackPanel>
     </ScrollViewer>
 </Page>

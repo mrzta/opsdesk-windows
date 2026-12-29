@@ -133,6 +133,8 @@ public static class LocalFolderLister
         {
             try
             {
+                // Windows keeps these for itself, for example desktop.ini.
+                if (info.Attributes.HasFlag(FileAttributes.Hidden | FileAttributes.System)) continue;
                 bool isDir = info is DirectoryInfo;
                 result.Add(new LocalFileEntry(info.Name, info.FullName, isDir, isDir ? 0 : ((FileInfo)info).Length, info.LastWriteTime));
             }

@@ -8,21 +8,21 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <local:PageStack>
             <StackPanel Spacing="2">
-                <TextBlock Text="Discover &amp; Import" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock Text="Find your servers instead of typing them in. Nothing is added until you tick it and press Add. Everything stays on this PC." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="Find servers" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Instead of typing them in. Nothing is added until you tick it and press Add." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
             </StackPanel>
 
             <StackPanel x:Name="ContextNavHost" Spacing="8" Visibility="Collapsed" />
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="Find servers" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="Where to look" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
-                               Text="“This PC” reads your OpenSSH config and known_hosts files. “Local network” checks each address on your subnet(s) for an open SSH (22, 2222) or Proxmox (8006) port; it only connects and reads the SSH banner. Only scan networks you are allowed to scan." />
+                               Text="On this PC: the servers in your SSH config and known_hosts files. On your network: every address with an open SSH (22, 2222) or Proxmox (8006) port, without signing in. Only scan networks you are allowed to scan." />
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Scan this PC (ssh config, known_hosts)" Click="OnScanPcClick" />
-                        <Button x:Name="LanButton" Content="Scan local network" Click="OnScanLanClick" />
-                        <Button Content="Generate / Deploy SSH Key…" Click="OnKeyWizardClick" />
+                        <Button Content="On this PC" Click="OnScanPcClick" />
+                        <Button x:Name="LanButton" Content="On my network" Click="OnScanLanClick" />
+                        <Button Content="Make an SSH key…" Click="OnKeyWizardClick" />
                         <Button x:Name="StopButton" Content="Stop" Visibility="Collapsed" Click="OnStopClick" />
                     </StackPanel>
                     <ProgressBar x:Name="ScanProgress" Visibility="Collapsed" />
@@ -55,9 +55,9 @@
 
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="Move your setup" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="Move to another PC" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
-                               Text="Export your host list to a file to use on another PC. Exports never include passwords, passphrases or KeePass entries." />
+                               Text="Save your list of servers to a file, or read one. It never holds passwords." />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button Content="Export hosts…" Click="OnExportClick" />
                         <Button Content="Import hosts…" Click="OnImportClick" />
@@ -69,10 +69,10 @@
             <Border Style="{StaticResource CardBorderStyle}">
                 <StackPanel Spacing="10">
                     <TextBlock Text="What does this server run?" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock Text="Runs read-only checks (no changes) and shows which OpsDesk pages apply." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <TextBlock Text="Looks at a server without changing anything, and shows which pages of OpsDesk are of use for it." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <ComboBox x:Name="HostCombo" Width="240" PlaceholderText="No hosts yet" />
-                        <Button x:Name="DetectServicesButton" Content="Detect services" Click="OnDetectClick" />
+                        <Button x:Name="DetectServicesButton" Content="Look" Click="OnDetectClick" />
                     </StackPanel>
                     <ProgressBar x:Name="DetectBusy" IsIndeterminate="True" Visibility="Collapsed" />
                     <TextBlock x:Name="DetectStatus" FontSize="12" TextWrapping="Wrap" />

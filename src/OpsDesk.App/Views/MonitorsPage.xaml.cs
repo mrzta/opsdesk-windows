@@ -203,6 +203,8 @@ public sealed partial class MonitorsPage : Page
         int up = items.Count(i => i.Health == MonitorHealth.Up), down = items.Count(i => i.Health == MonitorHealth.Down);
         int deg = items.Count(i => i.Health == MonitorHealth.Degraded), paused = items.Count(i => i.Health == MonitorHealth.Paused);
         int maint = items.Count(i => i.Health == MonitorHealth.Maintenance), failing = items.Count(i => i.Health == MonitorHealth.Failing);
+        // The empty page has the same buttons, with an explanation.
+        ImportButton.Visibility = AddButton.Visibility = Toolbar.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         CountsText.Text = items.Count == 0 ? "Nothing monitored yet" : $"{up} up · {down} down · {deg} degraded · {paused} paused" + (failing > 0 ? $" · {failing} being checked again" : "") + (maint > 0 ? $" · {maint} in maintenance" : "");
     }
 
