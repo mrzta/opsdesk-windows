@@ -1,3 +1,10 @@
+### What's new (v2.2.10)
+
+- **Shorter questions:** when something is about to change on a server, OpsDesk asks in one sentence with the action and *Cancel*. The script is behind *Show script*, and long lines are no longer cut off.
+- **No question when nothing changes:** previewing a backup, checking a repository, validating a DNS resolver and forwarding a Kubernetes port start right away.
+- **Still careful where it matters:** risky actions keep their warning and, for the most serious ones, typing the name. Commands from the AI assistant and your own commands are always shown in full.
+- **Containers:** the update window lists what is new for each stack, and the clean-up window no longer cuts off its warning.
+
 ### What's new (v2.2.9)
 
 - **Updates come to you:** OpsDesk looks for a new version once a day and tells you when there is one. *Install and restart* does the rest. You can switch the daily check off in *Settings*. The Microsoft Store version is still updated by the Store.

@@ -377,7 +377,7 @@ public sealed partial class DockerPage : Page
         string rawCmd = DockerComposeCommands.Up(p.Name, p.ConfigFile);
         string cmd = RemoteActionCommands.Elevate(rawCmd, host.Config.ElevationMode);
         if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Recreate stack — {p.Name}?",
-            $"Runs docker compose up -d --remove-orphans for {p.Name} on {host.Name}. Changed services restart with the new image.", cmd, "Up -d", true)) return;
+            $"Changed services of {p.Name} on {host.Name} restart with the new image. Containers that are no longer in the file are removed.", cmd, "Recreate", true)) return;
         AppLog.Info("Docker", LogEvents.ActionOk, $"{host.Name}: compose up -d {p.Name}");
         await ShowOutputAsync($"Up -d — {p.Name}", rawCmd, 600, $"Docker compose up {p.Name}");
         await RefreshAsync();
@@ -388,7 +388,7 @@ public sealed partial class DockerPage : Page
         string rawCmd = DockerComposeCommands.PullAndRecreate(p.Name, p.ConfigFile);
         string cmd = RemoteActionCommands.Elevate(rawCmd, host.Config.ElevationMode);
         if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Pull and recreate — {p.Name}?",
-            $"Downloads newer images for {p.Name} on {host.Name}, then recreates the containers whose image changed. Those services restart; if the pull fails nothing is recreated.", cmd, "Pull + Up", true)) return;
+            $"Downloads newer images for {p.Name} on {host.Name}, then recreates the containers whose image changed. Those services restart; if the pull fails nothing is recreated.", cmd, "Pull and recreate", true)) return;
         AppLog.Info("Docker", LogEvents.ActionOk, $"{host.Name}: compose pull + up {p.Name}");
         await ShowOutputAsync($"Pull + Up — {p.Name}", rawCmd, 900, $"Docker compose pull+up {p.Name}");
         await RefreshAsync();
@@ -422,7 +422,7 @@ public sealed partial class DockerPage : Page
         string rawCmd = DockerComposeCommands.Down(p.Name, p.ConfigFile);
         string cmd = RemoteActionCommands.Elevate(rawCmd, host.Config.ElevationMode);
         if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Stop stack — {p.Name}?",
-            $"Runs docker compose down --remove-orphans for {p.Name} on {host.Name}. Containers stop and are removed; volumes and images are kept.", cmd, "Stop stack", true)) return;
+            $"The containers of {p.Name} on {host.Name} stop and are removed. Volumes and images are kept.", cmd, "Stop stack", true)) return;
         AppLog.Warn("Docker", LogEvents.ActionOk, $"{host.Name}: compose down {p.Name}");
         await ShowOutputAsync($"Down — {p.Name}", rawCmd, 300, $"Docker compose down {p.Name}");
         await RefreshAsync();
@@ -701,6 +701,13 @@ public sealed partial class DockerPage : Page
         string rawCmd = DockerDepthCommands.Prune(kind);
         string cmd = RemoteActionCommands.Elevate(rawCmd, host.Config.ElevationMode);
         bool risky = kind == DockerPruneKind.UnusedVolumes;
+        string title = kind switch
+        {
+            DockerPruneKind.DanglingImages => "Remove dangling images?",
+            DockerPruneKind.StoppedContainers => "Remove stopped containers?",
+            DockerPruneKind.BuildCache => "Clear the build cache?",
+            _ => "Remove unused volumes?"
+        };
         string desc = DockerDepthCommands.PruneDescription(kind) + $"\n\nHost: {host.Name}";
         if (kind == DockerPruneKind.UnusedVolumes && _snap is { } sn)
         {
@@ -708,7 +715,7 @@ public sealed partial class DockerPage : Page
             desc += $"\n{n} volume(s) are currently unused. Inspect them first if unsure.";
         }
 
-        if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Clean up: {kind}", desc, cmd, "Run cleanup", risky)) return;
+        if (!await PageKit.ConfirmScriptAsync(XamlRoot, title, desc, cmd, "Clean up", risky)) return;
         AppLog.Warn("Docker", LogEvents.ActionOk, $"{host.Name}: {rawCmd}");
         await ShowOutputAsync($"Cleanup — {kind}", rawCmd, 300, $"Docker prune {kind}");
         await RefreshAsync();

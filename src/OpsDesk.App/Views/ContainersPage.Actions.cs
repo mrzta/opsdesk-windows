@@ -82,7 +82,7 @@ public sealed partial class ContainersPage
     private void Log(HostCardViewModel host, string label, string cmd, CommandExecutionResult r) =>
         App.Activity.Append(new ActivityEntry(DateTimeOffset.UtcNow, host.Name, label + " · " + cmd, r.Success, r.ExitCode, r.DurationMs, host.Config.Hostname));
 
-    /// <summary>Single-container action. Tier 2 confirm (exact command + host) for anything that interrupts service.</summary>
+    /// <summary>Single-container action. Asks first for anything that interrupts service.</summary>
     private async Task SimpleActionAsync(HostCardViewModel host, ContainerInfo c, string verb, string command, bool confirm)
     {
         bool prod = IsProduction(host);
@@ -108,10 +108,9 @@ public sealed partial class ContainersPage
     private async Task RemoveContainerAsync(HostCardViewModel host, ContainerInfo c)
     {
         string cmd = $"{E(host)} rm {(c.IsRunning ? "-f " : "")}{Q(c.Id)}";
-        string phrase = c.Name;
-        bool ok = await TypedConfirmAsync($"Remove container {c.Name}?",
-            $"Runs on {host.Name} ({host.EndpointLabel}). The container is deleted{(c.IsRunning ? " after being force-stopped" : "")}; anonymous volumes are kept, named volumes are not touched. Type the container name to confirm.",
-            cmd, phrase, "Remove");
+        bool ok = await PageKit.ConfirmScriptAsync(XamlRoot, $"Remove container {c.Name}?",
+            $"Runs on {host.Name} ({host.EndpointLabel}). The container is deleted{(c.IsRunning ? " after being force-stopped" : "")}; anonymous volumes are kept, named volumes are not touched.",
+            cmd, "Remove", false, c.Name);
         if (!ok) return;
         CommandExecutionResult r = await PageKit.Quiet(host, cmd, 60, default, true);
         Log(host, "Container remove " + c.Name, cmd, r);
@@ -140,8 +139,8 @@ public sealed partial class ContainersPage
     private async Task StackDownAsync(HostCardViewModel host, StackTarget t)
     {
         string cmd = $"cd {Q(t.WorkingDir)} && {E(host)} compose down";
-        bool ok = await TypedConfirmAsync($"Take down stack {t.Name}?",
-            $"Stops and removes every container of this stack on {host.Name} ({host.EndpointLabel}). Volumes are kept. Type the stack name to confirm.", cmd, t.Name, "Down");
+        bool ok = await PageKit.ConfirmScriptAsync(XamlRoot, $"Take down stack {t.Name}?",
+            $"Stops and removes every container of this stack on {host.Name} ({host.EndpointLabel}). Volumes are kept.", cmd, "Take down", false, t.Name);
         if (!ok) return;
         CommandExecutionResult r = await PageKit.Quiet(host, cmd, 180, default, true);
         Log(host, "Stack down " + t.Name, cmd, r);
@@ -222,19 +221,6 @@ public sealed partial class ContainersPage
     {
         var tb = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 320, MinWidth = 420, Text = body };
         await DialogGate.ShowAsync(new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = tb, CloseButtonText = "Close" });
-    }
-
-    /// <summary>Tier 3: shows the exact command and requires typing a phrase before the primary button enables.</summary>
-    private async Task<bool> TypedConfirmAsync(string title, string body, string command, string phrase, string button)
-    {
-        var panel = new StackPanel { Spacing = 10, MaxWidth = 560 };
-        panel.Children.Add(PageKit.Text(body));
-        panel.Children.Add(new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 160, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 11, Text = command });
-        var input = new TextBox { PlaceholderText = phrase, Header = $"Type \"{phrase}\" to confirm" };
-        panel.Children.Add(input);
-        var dlg = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = panel, PrimaryButtonText = button, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false };
-        input.TextChanged += (_, _) => dlg.IsPrimaryButtonEnabled = string.Equals(input.Text.Trim(), phrase, StringComparison.Ordinal);
-        return await DialogGate.ShowAsync(dlg) == ContentDialogResult.Primary;
     }
 
     /// <summary>Streams a script as a tracked job (Activity + failed-job attention) in a dialog and returns the captured output.</summary>
@@ -328,42 +314,33 @@ public sealed partial class ContainersPage
 
         var stop = new CheckBox { Content = "Stop on first failure", IsChecked = true };
         var skip = new CheckBox { Content = "Skip stacks without updates", IsChecked = plan.Count > 1 };
-        var preview = new TextBox
-        {
-            IsReadOnly = true,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.NoWrap,
-            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 11,
-            MaxHeight = 260,
-            MinWidth = 600
-        };
-        ScrollViewer.SetHorizontalScrollBarVisibility(preview, ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(preview, ScrollBarVisibility.Auto);
+        var stacks = new StackPanel { Spacing = 8 };
+        var commands = new ScriptFold(what: "commands");
         bool prod = plan.Any(p => IsProduction(p.Host));
 
         List<PlannedStack> Chosen() => plan.Where(p => skip.IsChecked != true || p.HasUpdate || !p.AnyKnown).ToList();
         void Render()
         {
-            var sb = new StringBuilder();
-            foreach (PlannedStack p in Chosen())
+            List<PlannedStack> chosen = Chosen();
+            stacks.Children.Clear();
+            foreach (PlannedStack p in chosen)
             {
-                sb.AppendLine($"# {p.Stack.Name} on {p.Host.Name} ({p.Host.EndpointLabel}){(IsProduction(p.Host) ? "  [PRODUCTION]" : "")}");
+                var one = new StackPanel { Spacing = 2 };
+                one.Children.Add(PageKit.Text($"{p.Stack.Name} on {p.Host.Name}{(IsProduction(p.Host) ? " (production)" : "")}", 13, true));
                 foreach (ContainerInfo m in p.Stack.Members.Where(m => m.Image.Length > 0).DistinctBy(m => m.Image))
-                    sb.AppendLine($"#   {m.ImageTag}: {App.Containers.UpdateFor(p.Host.Id, m) switch { UpdateStatus.Available => "new digest available", UpdateStatus.UpToDate => "up to date", _ => "update status unknown" }}");
-                sb.AppendLine(CommandFor(p.Target));
-                sb.AppendLine();
+                    one.Children.Add(PageKit.Text($"{m.ImageTag}: {App.Containers.UpdateFor(p.Host.Id, m) switch { UpdateStatus.Available => "new version available", UpdateStatus.UpToDate => "up to date", _ => "not known if there is a new version" }}", 12, fg: PageKit.Muted));
+                stacks.Children.Add(one);
             }
 
-            if (Chosen().Count == 0) sb.Append("Every selected stack is already up to date.");
-            preview.Text = sb.ToString();
+            if (chosen.Count == 0) stacks.Children.Add(PageKit.Text("Every selected stack is already up to date."));
+            commands.Script = string.Join("\n\n", chosen.Select(p => $"# {p.Stack.Name} on {p.Host.Name}\n{CommandFor(p.Target)}"));
         }
 
         Render();
         skip.Click += (_, _) => Render();
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(PageKit.Text("Sequential: each stack is pulled and recreated in turn. Build-only images are skipped by the pull. Old image IDs are recorded so a stack can be rolled back afterwards.", 12, false, PageKit.Muted));
-        panel.Children.Add(preview);
+        var panel = new StackPanel { Spacing = 12, Width = 500 };
+        panel.Children.Add(PageKit.Text("The stacks are updated one after the other and restart with the new images. You can roll a stack back afterwards."));
+        panel.Children.Add(new ScrollViewer { Content = stacks, MaxHeight = 260 });
         panel.Children.Add(stop);
         panel.Children.Add(skip);
         TextBox? typed = null;
@@ -372,8 +349,9 @@ public sealed partial class ContainersPage
             typed = new TextBox { Header = "Production host: type \"update production\" to confirm", PlaceholderText = "update production" };
             panel.Children.Add(typed);
         }
+        panel.Children.Add(commands);
 
-        var dlg = new ContentDialog { XamlRoot = XamlRoot, Title = "Update stacks", Content = panel, PrimaryButtonText = "Update", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = !prod };
+        var dlg = new ContentDialog { XamlRoot = XamlRoot, Title = "Update stacks", Content = panel, PrimaryButtonText = "Update", CloseButtonText = "Cancel", DefaultButton = prod ? ContentDialogButton.Close : ContentDialogButton.Primary, IsPrimaryButtonEnabled = !prod };
         if (typed is not null) typed.TextChanged += (_, _) => dlg.IsPrimaryButtonEnabled = typed.Text.Trim() == "update production";
         if (await DialogGate.ShowAsync(dlg) != ContentDialogResult.Primary) return;
 

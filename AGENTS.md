@@ -64,7 +64,7 @@ ScrollViewer > StackPanel (`Padding 24,16,24,24`, `Spacing 16`, `MaxWidth 1100`)
 ## Guarantees
 - No agent on target servers: SSH/SFTP and read-only provider APIs only.
 - Public DNS stays read-only.
-- Every action that changes a server goes through `ConfirmScriptAsync`.
+- Every action that changes a server goes through `ConfirmScriptAsync` (one sentence, action + Cancel, script behind `ScriptFold`). Pass `showScript: true` for AI commands and the user's own commands. Actions that only read run without asking.
 - Secrets never reach `ActivityLog` or `AppLog`.
 
 ## Rules from the owner

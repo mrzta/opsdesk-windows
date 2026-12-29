@@ -206,7 +206,7 @@ public sealed partial class DockerPage
     {
         string raw = QuadletCommands.Action(q.Unit, verb, q.Scope == "user");
         string cmd = RemoteActionCommands.Elevate(raw, host.Config.ElevationMode);
-        if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"{char.ToUpperInvariant(verb[0])}{verb[1..]} {q.Unit}?", $"Runs systemctl on {host.Name}.", cmd, char.ToUpperInvariant(verb[0]) + verb[1..], verb == "stop")) return;
+        if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"{char.ToUpperInvariant(verb[0])}{verb[1..]} {q.Unit}?", verb == "stop" ? $"Stops the container on {host.Name}." : $"This runs on {host.Name}.", cmd, char.ToUpperInvariant(verb[0]) + verb[1..], verb == "stop")) return;
         AppLog.Info("Docker", LogEvents.ActionOk, $"{host.Name}: quadlet {verb} {q.Unit}");
         await ShowOutputAsync($"{verb} — {q.Unit}", raw, 90, $"Quadlet {verb} {q.Unit}");
         await RefreshAsync();
@@ -283,7 +283,7 @@ public sealed partial class DockerPage
 
             string raw = QuadletCommands.Install(staged, spec, start.IsChecked == true);
             string shown = RemoteActionCommands.Elevate(raw, host.Config.ElevationMode);
-            if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Install {spec.Name}.container?", $"Validation passed. Writes {QuadletBuilder.FilePath(spec)} on {host.Name} and reloads systemd.\n\n{text}", shown, "Install", false))
+            if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Install {spec.Name}.container?", $"The check passed. This writes {QuadletBuilder.FilePath(spec)} on {host.Name} and reloads systemd.", text.TrimEnd() + "\n\n# Install\n" + shown, "Install", false))
             {
                 await Quiet(host, "rm -f -- " + RemoteActionCommands.ShellQuote(staged), 15);
                 return;

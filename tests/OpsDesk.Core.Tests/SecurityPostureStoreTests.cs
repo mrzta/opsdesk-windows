@@ -6,7 +6,7 @@ namespace OpsDesk.Core.Tests;
 public class SecurityPostureStoreTests
 {
     private static SecurityReport Report(int score, params (FindingSeverity Sev, string Title, int Penalty)[] findings) =>
-        new(System.Text.Json.JsonDocument.Parse("{}").RootElement,
+        new(System.Text.Json.JsonElement.Parse("{}"),
             findings.Select(f => new SecurityFinding(f.Title, f.Sev, f.Title, "d", f.Penalty, [])).ToList(),
             score, score >= 80 ? "A" : "C", DateTimeOffset.UtcNow);
 

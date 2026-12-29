@@ -200,7 +200,7 @@ public sealed partial class MainWindow
         StatusDot.Fill = new SolidColorBrush(color);
     }
 
-    private static T? FindDescendant<T>(DependencyObject root, string name) where T : FrameworkElement
+    internal static T? FindDescendant<T>(DependencyObject root, string name) where T : FrameworkElement
     {
         int count = VisualTreeHelper.GetChildrenCount(root);
         for (int i = 0; i < count; i++)

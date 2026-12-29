@@ -32,7 +32,7 @@ You can also add a server by hand, or import a hosts file exported from another 
 | **Discovery** | `~/.ssh/config` and LAN scan, service detection, hosts import and export |
 | **Everything else** | `Ctrl+K` command palette, KeePass integration, Windows Event Log and file logging |
 
-Every action that changes a server shows the exact command first and waits for you.
+Every action that changes a server asks first. *Show script* in that window has the exact commands.
 
 ## Your data stays yours
 

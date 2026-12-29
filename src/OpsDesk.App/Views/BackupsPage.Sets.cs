@@ -47,7 +47,7 @@ public sealed partial class BackupsPage
             {
                 Add(menu, "Show snapshots", () => ShowSnapshotsAsync(set));
                 Add(menu, "Edit…", () => EditSetAsync(set));
-                Add(menu, "Preview what is included…", () => DryRunAsync(set));
+                Add(menu, "Preview what is included", () => DryRunAsync(set));
                 menu.Items.Add(new MenuFlyoutSeparator());
                 Add(menu, "Uninstall…", () => UninstallAsync(set));
             }
@@ -137,7 +137,7 @@ public sealed partial class BackupsPage
 
         BackupSet set = result.Set;
         if (!await ConfirmAsync($"Install “{set.Name}” on {host.Name}?",
-            "This creates the files below. Passwords and cloud credentials go into files that only root can read; they are never logged.",
+            "This installs the backup job and its schedule. Passwords go into files that only root can read; they are never logged.",
             BackupSetCommands.BuildPreview(set), "Install")) return;
 
         foreach ((Guid id, RepositoryCredentials credential) in result.Credentials) Secrets[id] = credential;
@@ -176,12 +176,8 @@ public sealed partial class BackupsPage
         await RefreshAsync();
     }
 
-    private async Task DryRunAsync(BackupSet set)
-    {
-        string script = BackupSetCommands.BuildDryRunScript(set);
-        if (await ConfirmAsync($"Preview {set.Name}?", "This reads the sources and lists what a backup would include. It writes no snapshot.", script, "Preview"))
-            await RunAsync(set, "Preview of " + set.Name, script, 900, elevate: false);
-    }
+    /// <summary>Lists what a backup would include. It writes no snapshot, so it runs without asking.</summary>
+    private Task DryRunAsync(BackupSet set) => RunAsync(set, "Preview of " + set.Name, BackupSetCommands.BuildDryRunScript(set), 900, elevate: false);
 
     private async Task UninstallAsync(BackupSet set)
     {
@@ -214,10 +210,10 @@ public sealed partial class BackupsPage
 
     // ---- Repositories ----
 
+    /// <summary>Reads the repository and part of its data. It changes nothing, so it runs without asking.</summary>
     private async Task CheckAsync(BackupSet set, BackupRepository repo)
     {
         string command = BackupSetCommands.BuildCheckScript(set, repo);
-        if (!await ConfirmAsync($"Check {repo.DisplayName}?", "This reads the repository and part of its data. It changes nothing.", command, "Check")) return;
         if (await RunAsync(set, "Check of " + repo.DisplayName, command, 1800) is not { } done) return;
         repo.LastCheckUtc = DateTimeOffset.UtcNow;
         repo.LastCheckOk = done.Success;

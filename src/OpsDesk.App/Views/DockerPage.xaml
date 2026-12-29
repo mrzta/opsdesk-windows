@@ -82,7 +82,7 @@
                     <TextBlock Text="Cleanup" Style="{StaticResource SectionLabelStyle}" />
                     <Border Style="{StaticResource CardBorderStyle}">
                         <StackPanel Spacing="8">
-                            <TextBlock Text="Every cleanup shows the exact command and asks first." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="Every cleanup asks first." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button Content="Dangling images" Tag="DanglingImages" Click="OnPruneClick" />

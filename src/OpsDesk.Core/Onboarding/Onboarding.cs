@@ -76,7 +76,7 @@ public static class OnboardingCatalog
         new("proxmox", "Proxmox", "Virtual machines, containers and recent tasks of a Proxmox server.", "\uE7F4", ["proxmox"],
         [
             new("Check Proxmox on a host", "Runs pveversion on the host. Use the Proxmox node itself (root or a user allowed to run pvesh).", Form: "check:proxmox"),
-            new("Open the Proxmox page", "Browse nodes, guests, storage and tasks. Power and snapshot actions show the exact command and ask first.", PageTag: "proxmox", PageLabel: "Open Proxmox")
+            new("Open the Proxmox page", "Browse nodes, guests, storage and tasks. Power and snapshot actions ask first.", PageTag: "proxmox", PageLabel: "Open Proxmox")
         ], PrimaryPageTag: "proxmox", RequiresTopicIds: ["hosts"]),
         new("backups", "Backups (restic)", "See existing restic/borg timers and create a new scheduled restic backup.", "\uE8F1", ["restic", "borg", "kopia"],
         [

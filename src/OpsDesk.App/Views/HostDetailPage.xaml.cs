@@ -314,7 +314,7 @@ public sealed partial class HostDetailPage : Page
         if (sender is FrameworkElement { Tag: DockerContainerInfo c })
         {
             string restartCmd = RemoteActionCommands.DockerRestart(c.Name, Host.Config.ElevationMode);
-            if (!await ConfirmAsync($"Restart container '{c.Name}'?", $"Run `docker restart {c.Name}` on {Host.Name}?", "Restart", restartCmd))
+            if (!await ConfirmAsync($"Restart container '{c.Name}'?", $"The container is unavailable for a moment on {Host.Name}.", "Restart", restartCmd))
                 return;
             await ShowCommandOutputAsync($"Restart — {c.Name}", restartCmd, refreshAuditAfter: true);
         }
@@ -330,7 +330,7 @@ public sealed partial class HostDetailPage : Page
             string cmd = c.IsRunning
                 ? RemoteActionCommands.DockerStop(c.Name, Host.Config.ElevationMode)
                 : RemoteActionCommands.DockerStart(c.Name, Host.Config.ElevationMode);
-            if (!await ConfirmAsync($"{verb} container '{c.Name}'?", $"Run `docker {verb.ToLowerInvariant()} {c.Name}` on {Host.Name}?", verb, cmd))
+            if (!await ConfirmAsync($"{verb} container '{c.Name}'?", c.IsRunning ? $"Stops the container on {Host.Name}." : $"Starts the container on {Host.Name}.", verb, cmd))
                 return;
             await ShowCommandOutputAsync($"{verb} — {c.Name}", cmd, refreshAuditAfter: true);
         }
@@ -352,7 +352,7 @@ public sealed partial class HostDetailPage : Page
         if (sender is FrameworkElement { Tag: BackupJobInfo b })
         {
             string cmd = RemoteActionCommands.SystemdTriggerServiceAsync(b.Name, Host.Config.ElevationMode);
-            if (!await ConfirmAsync($"Run backup '{b.Name}' now?", $"Triggers the systemd backup service asynchronously (--no-block) on {Host.Name}.", "Run Now", cmd))
+            if (!await ConfirmAsync($"Run backup '{b.Name}' now?", $"The backup runs in the background on {Host.Name}.", "Run now", cmd))
                 return;
             await ShowCommandOutputAsync($"Trigger Backup — {b.Name}", cmd, refreshAuditAfter: true);
         }
@@ -374,7 +374,7 @@ public sealed partial class HostDetailPage : Page
         if (sender is FrameworkElement { Tag: SystemdServiceInfo s })
         {
             string cmd = RemoteActionCommands.SystemdRestart(s.Unit, Host.Config.ElevationMode);
-            if (!await ConfirmAsync($"Restart '{s.Unit}'?", $"Run `systemctl restart {s.Unit}` on {Host.Name}?", "Restart", cmd))
+            if (!await ConfirmAsync($"Restart '{s.Unit}'?", $"The service is unavailable for a moment on {Host.Name}.", "Restart", cmd))
                 return;
             await ShowCommandOutputAsync($"Restart — {s.Unit}", cmd, refreshAuditAfter: true);
         }
@@ -387,7 +387,7 @@ public sealed partial class HostDetailPage : Page
         if (sender is FrameworkElement { Tag: SystemdServiceInfo s })
         {
             string cmd = RemoteActionCommands.SystemdResetFailed(s.Unit, Host.Config.ElevationMode);
-            if (!await ConfirmAsync($"Reset failed state for '{s.Unit}'?", $"Clears the failed systemd flag for {s.Unit} on {Host.Name}.", "Reset Failed", cmd))
+            if (!await ConfirmAsync($"Reset failed state for '{s.Unit}'?", $"Clears the failed mark on {Host.Name}. The service is not started or stopped.", "Reset", cmd))
                 return;
             await ShowCommandOutputAsync($"Reset Failed — {s.Unit}", cmd, refreshAuditAfter: true);
         }
@@ -398,7 +398,7 @@ public sealed partial class HostDetailPage : Page
     private async Task OnResetAllFailedClickCore(object sender, RoutedEventArgs e)
     {
         string cmd = RemoteActionCommands.SystemdResetFailed(elevation: Host.Config.ElevationMode);
-        if (!await ConfirmAsync("Reset all failed systemd units?", $"Run `systemctl reset-failed` on {Host.Name}?", "Reset All", cmd))
+        if (!await ConfirmAsync("Reset all failed systemd units?", $"Clears the failed marks on {Host.Name}. No service is started or stopped.", "Reset all", cmd))
             return;
         await ShowCommandOutputAsync("Reset All Failed Units", cmd, refreshAuditAfter: true);
     }
@@ -418,7 +418,7 @@ public sealed partial class HostDetailPage : Page
         if (sender is FrameworkElement { Tag: SystemdTimerInfo t })
         {
             string cmd = RemoteActionCommands.SystemdTriggerServiceAsync(t.ActivatesUnit, Host.Config.ElevationMode);
-            if (!await ConfirmAsync($"Trigger '{t.ActivatesUnit}' now?", $"Starts `{t.ActivatesUnit}` asynchronously (--no-block) via systemd on {Host.Name}.", "Run Now", cmd))
+            if (!await ConfirmAsync($"Trigger '{t.ActivatesUnit}' now?", $"It runs in the background on {Host.Name}. The schedule stays as it is.", "Run now", cmd))
                 return;
             await ShowCommandOutputAsync($"Run Timer Target — {t.ActivatesUnit}", cmd, refreshAuditAfter: true);
         }
@@ -440,7 +440,7 @@ public sealed partial class HostDetailPage : Page
         if (sender is FrameworkElement { Tag: CronJobInfo job })
         {
             string cmd = RemoteActionCommands.CronJobRunNow(job, Host.Config.ElevationMode);
-            if (!await ConfirmAsync("Run cron job now?", $"Source: {job.Source}\nUser: {job.User}\nCommand: {job.Command}\n\nExecute immediately on {Host.Name}?", "Run Now", cmd))
+            if (!await ConfirmAsync("Run cron job now?", $"Runs as {job.User} on {Host.Name} (from {job.Source}):\n{job.Command}", "Run now", cmd))
                 return;
             await ShowCommandOutputAsync($"Run Cron — {job.Command}", cmd, refreshAuditAfter: false, timeout: TimeSpan.FromSeconds(60));
         }
@@ -454,7 +454,7 @@ public sealed partial class HostDetailPage : Page
     private async Task OnCronDaemonRestartClickCore(object sender, RoutedEventArgs e)
     {
         string cmd = RemoteActionCommands.CronDaemonRestart(Host.Config.ElevationMode);
-        if (!await ConfirmAsync("Restart cron service?", $"Restart the system cron daemon (`cron`/`crond`) on {Host.Name}?", "Restart", cmd))
+        if (!await ConfirmAsync("Restart cron service?", $"Scheduled jobs pause for a moment on {Host.Name}.", "Restart", cmd))
             return;
         await ShowCommandOutputAsync("Restart Cron Service", cmd, refreshAuditAfter: true);
     }
@@ -580,7 +580,14 @@ public sealed partial class HostDetailPage : Page
             {
                 string svcCmd = RemoteActionCommands.SystemdControl(s.Unit, verb, Host.Config.ElevationMode);
                 bool disruptive = verb is "stop" or "disable";
-                if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"{label} '{s.Unit}'?", $"Run `systemctl {verb} {s.Unit}` on {Host.Name}?", svcCmd, label, disruptive))
+                string effect = verb switch
+                {
+                    "start" => $"Starts the service on {Host.Name}.",
+                    "stop" => $"Stops the service on {Host.Name}.",
+                    "enable" => $"The service starts by itself when {Host.Name} boots.",
+                    _ => $"The service no longer starts by itself when {Host.Name} boots."
+                };
+                if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"{label}: {s.Unit}?", effect, svcCmd, label, disruptive))
                     return;
                 await ShowCommandOutputAsync($"{label} — {s.Unit}", svcCmd, refreshAuditAfter: true);
             });

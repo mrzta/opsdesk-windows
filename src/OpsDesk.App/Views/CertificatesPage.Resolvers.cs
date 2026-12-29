@@ -303,14 +303,10 @@ public sealed partial class CertificatesPage
                 }
             }
 
-            bool confirmed = await PageKit.ConfirmScriptAsync(
-                XamlRoot,
-                $"{plan.Action} {target.Name}",
-                plan.Summary,
-                plan.Command,
-                plan.Action == DnsActionKind.Validate ? "Run validation" : "Run " + plan.Action,
-                risky: plan.Action != DnsActionKind.Validate);
-            if (!confirmed) return;
+            // A validation only reads, so it runs without asking.
+            string button = plan.Action == DnsActionKind.FlushCache ? "Flush cache" : plan.Action.ToString();
+            if (plan.Action != DnsActionKind.Validate
+                && !await PageKit.ConfirmScriptAsync(XamlRoot, $"{button} on {target.Name}?", plan.Summary, plan.Command, button, risky: true)) return;
 
             CommandExecutionResult result = await Quiet(host, plan.Command, 60, ct);
             if (!IsCurrentDnsRequest(generation, _resolverGen, ct)) return;

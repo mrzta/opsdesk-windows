@@ -47,7 +47,7 @@ public class UpdateAndManifestTests
     public void Updates_come_from_the_repository_of_this_app()
     {
         Assert.StartsWith("https://github.com/", ProjectInfo.RepositoryUrl);
-        Assert.Equal(ProjectInfo.RepositoryUrl.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases/latest", ProjectInfo.LatestReleaseApi);
+        Assert.Equal(ProjectInfo.LatestReleaseApi, ProjectInfo.RepositoryUrl.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases/latest");
     }
 
     [Fact]

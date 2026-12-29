@@ -355,11 +355,6 @@ public sealed partial class KubernetesPage
         if (service.Ports.Count == 0) { ShowStatus("This service has no ports.", InfoBarSeverity.Warning); return; }
         int localPort = remotePort;
         string raw = Kubectl.PortForward("service", service.Ns, service.Name, localPort, remotePort);
-        string elevated = Kubectl.PortForward("service", service.Ns, service.Name, localPort, remotePort, host.Config.ElevationMode);
-        if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Port-forward {service.Ns}/{service.Name}?",
-                $"Forwards 127.0.0.1:{localPort} via SSH to service {service.Name} port {remotePort}, then opens the browser.",
-                elevated, "Forward & open", false))
-            return;
         var tunnel = new TunnelConfig
         {
             Name = $"k8s-{service.Name}-{localPort}",

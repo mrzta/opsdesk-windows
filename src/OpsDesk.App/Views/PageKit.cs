@@ -102,76 +102,71 @@ public static class PageKit
             TimeSpan.FromSeconds(seconds),
             ct);
 
-    public static async Task<bool> ConfirmScriptAsync(XamlRoot root, string title, string description, string script, string button, bool risky, string? typeToConfirm = null)
-    {
-        var panel = new StackPanel { Spacing = 10, MaxWidth = 640 };
-        panel.Children.Add(Text(description));
-        if (risky)
-            panel.Children.Add(Text("This change can affect remote access or running services. Make sure you have another way in (console or VPN) before applying.", 12, true, Warn));
-        var scriptBox = new TextBox
-        {
-            IsReadOnly = true,
-            AcceptsReturn = true,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 11,
-            MinHeight = 120,
-            MaxHeight = 280,
-            TextWrapping = TextWrapping.NoWrap
-        };
-        // WinUI truncates at the first newline when Text is set before AcceptsReturn.
-        scriptBox.Text = script;
-        panel.Children.Add(scriptBox);
-        ScrollViewer.SetHorizontalScrollBarVisibility(scriptBox, ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(scriptBox, ScrollBarVisibility.Auto);
+    private const string RiskText = "This change can affect remote access or running services. Make sure you have another way in (console or VPN) before applying.";
 
+    /// <summary>
+    /// Asks before something changes a server: one sentence, the action and Cancel. The script sits behind a link;
+    /// <paramref name="showScript"/> opens it where the command itself is what the user approves (AI commands, own commands).
+    /// Actions that change nothing run without asking.
+    /// </summary>
+    public static async Task<bool> ConfirmScriptAsync(XamlRoot root, string title, string description, string script, string button, bool risky, string? typeToConfirm = null, bool showScript = false)
+    {
+        var panel = new StackPanel { Spacing = 12, Width = showScript ? 620 : 500 };
+        panel.Children.Add(Text(description));
+        if (risky) panel.Children.Add(Text(RiskText, 12, true, Warn));
+
+        ContentDialog dlg = Question(root, title, panel, button, careful: risky || typeToConfirm is not null);
+        if (typeToConfirm is not null)
+        {
+            var typed = new TextBox { Header = $"Type {typeToConfirm} to confirm", MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left };
+            RequireTyped(dlg, typed, text => typeToConfirm.Length > 0 && text.Trim() == typeToConfirm);
+            panel.Children.Add(typed);
+        }
+        panel.Children.Add(new ScriptFold(script, showScript));
+        return await DialogGate.ShowAsync(dlg) == ContentDialogResult.Primary;
+    }
+
+    /// <summary>A question with an action and Cancel. Enter picks Cancel when <paramref name="careful"/> is set, otherwise the action.</summary>
+    private static ContentDialog Question(XamlRoot root, string title, UIElement content, string button, bool careful)
+    {
         var dlg = new ContentDialog
         {
             XamlRoot = root,
             Title = title,
-            Content = panel,
+            Content = content,
             PrimaryButtonText = button,
-            SecondaryButtonText = "Copy script",
             CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-            IsPrimaryButtonEnabled = typeToConfirm is null
+            DefaultButton = careful ? ContentDialogButton.Close : ContentDialogButton.Primary
         };
         dlg.Resources["ContentDialogMaxWidth"] = 720d;
-        if (typeToConfirm is not null)
-        {
-            var typed = new TextBox { Header = $"Type {typeToConfirm} to confirm", MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left };
-            typed.TextChanged += (_, _) => dlg.IsPrimaryButtonEnabled = typeToConfirm.Length > 0 && typed.Text.Trim() == typeToConfirm;
-            panel.Children.Add(typed);
-        }
-        dlg.SecondaryButtonClick += (_, a) =>
-        {
-            a.Cancel = true;
-            ClipboardHelper.Copy(script);
-        };
-        return await DialogGate.ShowAsync(dlg) == ContentDialogResult.Primary;
+        // Without this the script link would have the focus, and Enter would open the script instead of answering.
+        dlg.Opened += (d, _) => MainWindow.FindDescendant<Button>(d, careful ? "CloseButton" : "PrimaryButton")?.Focus(FocusState.Programmatic);
+        return dlg;
     }
 
-    /// <summary>Confirmation for a state-changing command on one or more hosts: exact command, per-host user/auth/privilege, and a typed host count when several hosts are hit.</summary>
-    public static async Task<bool> ConfirmBulkAsync(XamlRoot root, string command, string commandNote, IReadOnlyList<OpsDesk.Core.Fleet.BulkTargetRow> targets, bool risky)
+    /// <summary>Starts in the text box. The action, also with Enter, is only possible while the text matches.</summary>
+    private static void RequireTyped(ContentDialog dlg, TextBox typed, Func<string, bool> matches)
+    {
+        dlg.IsPrimaryButtonEnabled = false;
+        dlg.Opened += (_, _) => typed.Focus(FocusState.Programmatic);
+        typed.TextChanged += (_, _) =>
+        {
+            dlg.IsPrimaryButtonEnabled = matches(typed.Text);
+            dlg.DefaultButton = dlg.IsPrimaryButtonEnabled ? ContentDialogButton.Primary : ContentDialogButton.Close;
+        };
+    }
+
+    /// <summary>Confirmation for a state-changing command on one or more hosts: per-host user/auth/privilege, a typed host count when several hosts are hit, and the command (open when it is the user's own).</summary>
+    public static async Task<bool> ConfirmBulkAsync(XamlRoot root, string command, string commandNote, IReadOnlyList<OpsDesk.Core.Fleet.BulkTargetRow> targets, bool ownCommand)
     {
         int count = targets.Count;
         var panel = new StackPanel { Spacing = 10, MaxWidth = 640 };
         panel.Children.Add(Text(commandNote));
-        if (risky)
-            panel.Children.Add(Text("This change can affect remote access or running services. Make sure you have another way in (console or VPN) before applying.", 12, true, Warn));
-
-        var script = new TextBox
+        if (ownCommand)
         {
-            IsReadOnly = true,
-            AcceptsReturn = true,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 11,
-            MaxHeight = 160,
-            TextWrapping = TextWrapping.NoWrap,
-            Text = command
-        };
-        ScrollViewer.SetHorizontalScrollBarVisibility(script, ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(script, ScrollBarVisibility.Auto);
-        panel.Children.Add(script);
+            panel.Children.Add(Text(RiskText, 12, true, Warn));
+            panel.Children.Add(new ScriptFold(command, open: true, what: "command"));
+        }
 
         var grid = new Grid { ColumnSpacing = 12, RowSpacing = 4 };
         for (int c = 0; c < 4; c++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -206,24 +201,11 @@ public static class PageKit
             panel.Children.Add(confirmBox);
         }
 
-        var dlg = new ContentDialog
-        {
-            XamlRoot = root,
-            Title = count == 1 ? $"Run this on {targets[0].Host}?" : $"Run this on {count} servers?",
-            Content = panel,
-            PrimaryButtonText = count == 1 ? "Run" : $"Run on {count} hosts",
-            SecondaryButtonText = "Copy command",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-            IsPrimaryButtonEnabled = confirmBox is null
-        };
-        if (confirmBox is not null)
-            confirmBox.TextChanged += (_, _) => dlg.IsPrimaryButtonEnabled = OpsDesk.Core.Fleet.BulkConfirmation.TokenMatches(confirmBox.Text, count);
-        dlg.SecondaryButtonClick += (_, a) =>
-        {
-            a.Cancel = true;
-            ClipboardHelper.Copy(command);
-        };
+        if (!ownCommand) panel.Children.Add(new ScriptFold(command, what: count == 1 ? "script" : "script for " + targets[0].Host));
+
+        ContentDialog dlg = Question(root, count == 1 ? $"Run this on {targets[0].Host}?" : $"Run this on {count} servers?", panel,
+            count == 1 ? "Run" : $"Run on {count} hosts", careful: true);
+        if (confirmBox is not null) RequireTyped(dlg, confirmBox, text => OpsDesk.Core.Fleet.BulkConfirmation.TokenMatches(text, count));
         return await DialogGate.ShowAsync(dlg) == ContentDialogResult.Primary;
     }
 

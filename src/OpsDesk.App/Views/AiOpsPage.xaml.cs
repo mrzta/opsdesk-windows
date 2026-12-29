@@ -528,7 +528,7 @@ public sealed partial class AiOpsPage : Page
 
         if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Run AI command on {target.Name}?",
             $"This command was suggested by an AI model and is not verified. It will run over SSH on {target.Config.Hostname} exactly as shown below. Read all of it before confirming.",
-            cmd, "Execute", true)) return;
+            cmd, "Run", true, showScript: true)) return;
 
         OutputViewerDialog outputDialog = new(
             $"AI Command — {target.Name}",

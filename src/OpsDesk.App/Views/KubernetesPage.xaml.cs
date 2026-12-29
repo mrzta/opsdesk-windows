@@ -685,9 +685,6 @@ public sealed partial class KubernetesPage : Page
         string rawCmd;
         try { rawCmd = Kubectl.PortForward(kind, ns, name, local, remote); }
         catch (Exception ex) { ShowStatus(PageKit.Why(ex), InfoBarSeverity.Warning); return; }
-        string cmd = Kubectl.PortForward(kind, ns, name, local, remote, host.Config.ElevationMode);
-        if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Port-forward — {name}?",
-            $"Forwards local 127.0.0.1:{local} (via SSH) to {kind}/{name} port {remote} in {ns} on {host.Name}, then opens the browser.", cmd, "Forward & open", false)) return;
         var tunnel = new TunnelConfig
         {
             Name = $"k8s-{name}-{local}",

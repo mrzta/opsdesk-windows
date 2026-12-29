@@ -190,7 +190,7 @@ public sealed partial class ContainersPage
     {
         string cmd = CleanupPlanner.VolumeRemoveCommand(E(h), new[] { v.Name });
         if (cmd.Length == 0) return;
-        bool ok = await TypedConfirmAsync($"Delete volume {v.Name}?", $"Permanently deletes the volume and everything in it on {h.Name} ({h.EndpointLabel}). There is no undo. Type the volume name to confirm.", cmd, v.Name, "Delete volume");
+        bool ok = await PageKit.ConfirmScriptAsync(XamlRoot, $"Delete volume {v.Name}?", $"Permanently deletes the volume and everything in it on {h.Name} ({h.EndpointLabel}). There is no undo.", cmd, "Delete volume", false, v.Name);
         if (!ok) return;
         CommandExecutionResult r = await PageKit.Quiet(h, cmd, 60, default, true);
         Log(h, "Volume remove " + v.Name, cmd, r);
@@ -264,26 +264,16 @@ public sealed partial class ContainersPage
         foreach (HostCardViewModel h in hosts) hostBox.Items.Add(new ComboBoxItem { Content = h.Name, Tag = h });
         hostBox.SelectedIndex = 0;
         var itemsPanel = new StackPanel { Spacing = 8 };
-        var cmdBox = new TextBox
-        {
-            IsReadOnly = true,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.NoWrap,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 11,
-            MaxHeight = 110
-        };
-        AutomationProperties.SetName(cmdBox, "Commands that will run");
+        var commands = new ScriptFold(what: "commands");
         var total = PageKit.Text("", 12, true);
         var typed = new TextBox { Header = $"Type \"{CleanupPlanner.VolumePhrase}\" to confirm removing volumes", PlaceholderText = CleanupPlanner.VolumePhrase, Visibility = Visibility.Collapsed };
-        var panel = new StackPanel { Spacing = 8, MinWidth = 600, MaxWidth = 700 };
-        panel.Children.Add(PageKit.Text("Each category is separate and shows the exact command. There is no single \"prune everything\".", 12, false, PageKit.Muted));
+        var panel = new StackPanel { Spacing = 8, MinWidth = 480 };
+        panel.Children.Add(PageKit.Text("Only what you tick is removed.", 12, false, PageKit.Muted));
         panel.Children.Add(hostBox);
         panel.Children.Add(itemsPanel);
-        panel.Children.Add(PageKit.Text("Commands (run on the host)", 11, true, PageKit.Muted));
-        panel.Children.Add(cmdBox);
         panel.Children.Add(total);
         panel.Children.Add(typed);
+        panel.Children.Add(commands);
         var dlg = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -309,7 +299,7 @@ public sealed partial class ContainersPage
             typed.Visibility = volSel ? Visibility.Visible : Visibility.Collapsed;
             long est = sel.Sum(s => s.Kind == CleanupKind.UnusedVolumes ? EstimateVolumes(volEntry, s) : s.EstimatedBytes);
             total.Text = sel.Count == 0 ? "Nothing selected." : $"Estimated space freed: {ContainerFormat.Bytes(est)} (estimate; actual is measured after the run)";
-            cmdBox.Text = string.Join("\n", sel.Select(s => s.Kind == CleanupKind.UnusedVolumes ? CleanupPlanner.VolumeRemoveCommand(E(Current()), vols ?? []) : s.Command));
+            commands.Script = string.Join("\n", sel.Select(s => s.Kind == CleanupKind.UnusedVolumes ? CleanupPlanner.VolumeRemoveCommand(E(Current()), vols ?? []) : s.Command));
             bool typedOk = !volSel || CleanupPlanner.ConfirmationValid(sel, typed.Text);
             bool anyVol = !volSel || (vols?.Count ?? 0) > 0;
             dlg.IsPrimaryButtonEnabled = sel.Count > 0 && typedOk && anyVol;
@@ -329,14 +319,13 @@ public sealed partial class ContainersPage
             HostContainers hc = App.Containers.For(h.Id);
             foreach (CleanupItem it in CleanupPlanner.Plan(hc.Inventory, hc.Disk))
             {
-                var box = new CheckBox { IsChecked = it.DefaultChecked, Content = $"{it.Title} — {(it.EstimatedBytes > 0 || it.Kind != CleanupKind.UnusedVolumes ? "≈ " + ContainerFormat.Bytes(it.EstimatedBytes) : "size unknown")} · Tier {(it.RequiresTypedConfirm ? 3 : 2)}" };
+                var box = new CheckBox { IsChecked = it.DefaultChecked, Content = $"{it.Title} — {(it.EstimatedBytes > 0 || it.Kind != CleanupKind.UnusedVolumes ? "≈ " + ContainerFormat.Bytes(it.EstimatedBytes) : "size unknown")}" };
                 AutomationProperties.SetName(box, it.Title);
                 var vols = new List<CheckBox>();
                 var body = new StackPanel { Spacing = 2, Margin = new Thickness(28, 0, 0, 0) };
-                body.Children.Add(PageKit.Text(it.Kind == CleanupKind.UnusedVolumes ? "$ per-volume: " + E(h) + " volume rm -- <name>" : "$ " + it.Command, 11, false, PageKit.Muted));
                 if (it.Kind == CleanupKind.UnusedVolumes)
                 {
-                    body.Children.Add(PageKit.Text("⚠ These volumes are attached to no container but may contain data (databases, uploads). Removal is permanent. Tick the ones to remove.", 11, true, PageKit.Warn));
+                    body.Children.Add(PageKit.Text("No container uses these volumes, but they may contain data (databases, uploads). Removal is permanent. Tick the ones to remove.", 11, true, PageKit.Warn));
                     DiskUsageScan d = hc.Disk;
                     foreach (string t in it.Targets)
                     {
@@ -369,7 +358,7 @@ public sealed partial class ContainersPage
         typed.TextChanged += (_, _) => Update();
         Fill();
 
-        // The dialog is the confirmation: it shows the exact commands and host. Volumes also require the typed phrase.
+        // The dialog is the confirmation: it names the host and has the commands behind a link. Volumes also require the typed phrase.
         if (await DialogGate.ShowAsync(dlg) != ContentDialogResult.Primary) return;
         HostCardViewModel host = Current();
         List<CleanupItem> chosen = checks.Where(c => c.Box.IsChecked == true).Select(c => c.Item).ToList();

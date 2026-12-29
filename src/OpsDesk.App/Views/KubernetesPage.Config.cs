@@ -265,9 +265,9 @@ public sealed partial class KubernetesPage
     {
         string raw = Kubectl.SecretPayloadInspectQuiet(secret.Namespace, secret.Name);
         string elevated = Kubectl.SecretPayloadInspectQuiet(secret.Namespace, secret.Name, host.Config.ElevationMode);
-        if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Inspect Secret {secret.Namespace}/{secret.Name}?",
-                "This displays sensitive payload data on screen. The command runs quietly and is not written to Activity or application logs.",
-                elevated, "Inspect quietly", true))
+        if (!await PageKit.ConfirmScriptAsync(XamlRoot, $"Show Secret {secret.Namespace}/{secret.Name}?",
+                "This shows its sensitive data on screen. It is not written to Activity or the logs.",
+                elevated, "Show", false))
             return;
         await ShowQuietOutputAsync($"Secret payload (sensitive) - {secret.Namespace}/{secret.Name}", host, raw, 45);
     }

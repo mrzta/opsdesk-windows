@@ -167,7 +167,8 @@ public static class SnippetRunner
                 desc,
                 finalCommand,
                 sendToPty is not null ? "Send to terminal" : "Run command",
-                risky: snippet.UseElevation);
+                risky: snippet.UseElevation,
+                showScript: true);
             if (!confirmed) return;
         }
 

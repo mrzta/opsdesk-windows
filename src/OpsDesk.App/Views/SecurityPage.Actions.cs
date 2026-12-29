@@ -46,7 +46,7 @@ public sealed partial class SecurityPage
 
     private async Task ApplyFixAsync(HostCardViewModel host, Remediation fix)
     {
-        if (!await ConfirmAsync($"{fix.Title} on {host.Name}?", fix.Description, fix.Script, "Run on " + host.Name, fix.Risky, fix.Risky ? host.Name : null) || IsDemo()) return;
+        if (!await ConfirmAsync($"{fix.Title} on {host.Name}?", fix.Description, fix.Script, "Run", fix.Risky, fix.Risky ? host.Name : null) || IsDemo()) return;
         Log(host, "Security fix started: " + fix.Title);
         await new StreamViewerDialog($"{fix.Title} on {host.Name}", host, RemoteActionCommands.Elevate(fix.Script, host.Config.ElevationMode), isJob: true) { XamlRoot = XamlRoot }.ShowAsync();
         await ScanAsync(new[] { host });
@@ -112,11 +112,11 @@ public sealed partial class SecurityPage
         var duration = new ComboBox { Header = "Block again after", MinWidth = 200, SelectedIndex = 0 };
         foreach ((string label, int minutes) in new[] { ("15 minutes", 15), ("1 hour", 60), ("4 hours", 240) }) duration.Items.Add(new ComboBoxItem { Content = label, Tag = minutes });
         duration.SelectedIndex = 0;
-        TextBox script = Code("");
+        var script = new ScriptFold();
         string Command() => SecurityActions.Pause(TimeSpan.FromMinutes((int)((ComboBoxItem)duration.SelectedItem).Tag), host.Config.ElevationMode);
-        duration.SelectionChanged += (_, _) => script.Text = Command();
-        script.Text = Command();
-        var panel = new StackPanel { Spacing = 12, MaxWidth = 640 };
+        duration.SelectionChanged += (_, _) => script.Script = Command();
+        script.Script = Command();
+        var panel = new StackPanel { Spacing = 12, Width = 500 };
         panel.Children.Add(PageKit.Text("CrowdSec keeps watching, but blocks nobody until the time is up. The host itself turns blocking on again, also when OpsDesk is closed."));
         panel.Children.Add(duration);
         panel.Children.Add(script);
@@ -129,7 +129,6 @@ public sealed partial class SecurityPage
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close
         };
-        dialog.Resources["ContentDialogMaxWidth"] = 720d;
         if (await DialogGate.ShowAsync(dialog) == ContentDialogResult.Primary) await RunAsync(host, "Blocking is paused", Command());
     }
 

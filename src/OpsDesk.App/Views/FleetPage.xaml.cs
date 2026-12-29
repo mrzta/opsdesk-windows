@@ -96,7 +96,7 @@ public sealed partial class FleetPage : Page
             string preview = FleetCommands.Build(kind, CustomBox.Text, first.ComposeProjects.ToList(), first.Config.ElevationMode) ?? FleetCommands.Label(kind);
             string note = kind == FleetActionKind.Custom
                 ? "This exact command runs on every host listed below."
-                : $"{FleetCommands.Label(kind)}. The script shown is for {first.Name}; it is built per host.";
+                : FleetCommands.Label(kind) + ". Each server gets its own script.";
             var rows = hosts.Select(h => BulkConfirmation.Describe(h.Config)).ToList();
             if (!await PageKit.ConfirmBulkAsync(XamlRoot, preview, note, rows, kind == FleetActionKind.Custom)) return;
         }
@@ -200,7 +200,7 @@ public sealed partial class FleetPage : Page
         string when = $"{time.Time:hh\\:mm} on " + (chosen.Count == 7 ? "every day" : string.Join(", ", chosen.Select(d => d.ToString()[..3])));
         if (!await PageKit.ConfirmScriptAsync(XamlRoot, "Add scheduled job?",
             $"This runs unattended at {when} on {(jobTarget == "*" ? "all hosts" : $"group '{jobTarget}'")}: {hostList}. Hosts added to the group later are included automatically.",
-            preview, "Add schedule", mutating)) return;
+            preview, "Add schedule", mutating, showScript: selected == FleetActionKind.Custom)) return;
 
         AppLog.Warn("Fleet", LogEvents.ActionOk, $"Schedule added: '{(string.IsNullOrWhiteSpace(name.Text) ? FleetCommands.Label(selected) : name.Text.Trim())}' ({FleetCommands.Label(selected)}) at {when}, target {jobTarget}");
         Fleet.Settings.Jobs.Add(new ScheduledJob
