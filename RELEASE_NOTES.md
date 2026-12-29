@@ -1,4 +1,4 @@
-### What's new (v2.2.10)
+### What's new (v2.2.11)
 
 - **Shorter questions:** when something is about to change on a server, OpsDesk asks in one sentence with the action and *Cancel*. The script is behind *Show script*, and long lines are no longer cut off.
 - **No question when nothing changes:** previewing a backup, checking a repository, validating a DNS resolver and forwarding a Kubernetes port start right away.

@@ -14,6 +14,7 @@ Local publish (exe MUST be named `OpsDesk.exe`; stop the running process with `S
 ```
 dotnet publish src/OpsDesk.App/OpsDesk.App.csproj -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:Version=X.Y.Z -o <dir>
 ```
+A local publish adds `Microsoft.NET.ILLink.Tasks` to both `packages.lock.json` files; undo that before committing (`git checkout -- src/*/packages.lock.json`), or the locked restore on GitHub fails.
 Always pass `-p:Version` (it also sets the assembly version): instance takeover compares versions, so unversioned local builds (1.0.0.0) will not replace a running one.
 After launching, check the process is Responding and `%LOCALAPPDATA%\OpsDesk\logs\opsdesk-<date>.log` has no new ERROR entries (crashes are logged there, redacted, 14-day retention). Test the CI-style publish above (no extra flags): single-file self-extract properties live in the csproj; losing them made the v0.4.0 release exe crash silently (0xC000027B).
 
