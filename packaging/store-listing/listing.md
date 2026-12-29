@@ -24,7 +24,7 @@ No OpsDesk account, no analytics, no telemetry, no ads. Data stays on your PC un
 
 **Keywords:** ssh, linux, docker, kubernetes, devops, sysadmin, server, monitoring, backup, restic, proxmox, homelab
 
-**What's new (2.2.15):**
+**What's new (2.3.16):**
 - Backups are now tested with real restic, borg, Docker and databases. Open Backups and choose Update now for the sets it names
 - A database that was down no longer leaves an empty backup, Redis backups work, and a run after a power cut works again
 - Replace live data also works when the folder, volume or database is gone

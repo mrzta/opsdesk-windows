@@ -1,4 +1,6 @@
-### What's new (v2.2.15)
+### What's new (v2.3.16)
+
+2.3 is the same program as 2.2.15 with a new number, because so much changed since 2.2.
 
 - **Backups, please update your sets:** OpsDesk's backup scripts are now tested with real restic, borg, Docker and databases before every release, and that brought up faults. *Update now* on *Backups* replaces the scripts on your servers. Snapshots and passwords stay.
 - **A database that was down** no longer leaves an empty backup as the newest one. Those pushed out good backups after some days. Restores skip the empty ones that are already there.
