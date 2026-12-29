@@ -1,4 +1,4 @@
-### What's new (v2.2.12)
+### What's new (v2.2.13)
 
 - **Backups, please update your sets:** scripts from earlier versions could delete backups, because only the newest snapshot of a whole set stayed for each day. OpsDesk now shows which sets are affected on *Backups*, and *Update now* replaces their scripts. Snapshots and passwords stay.
 - **More reliable backups:** a dump that stops halfway is no longer kept as the newest backup, an interrupted run counts as failed, and database backups keep working after a stack update. PostgreSQL and `/etc` backups that always failed now work.

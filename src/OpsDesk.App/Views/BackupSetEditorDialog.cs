@@ -246,7 +246,7 @@ public static class BackupSetEditorDialog
             _detected = item;
             _source = existing;
             _check = new CheckBox { Content = Label(item), IsChecked = existing is not null || prefill };
-            // Sets from before 2.2.12 have the container's id, which is gone after the next update of its stack.
+            // Sets from before 2.2.13 have the container's id, which is gone after the next update of its stack.
             bool isId = existing is { Container.Length: 64 } && existing.Container.All(char.IsAsciiHexDigit) && item.Container.Length > 0;
             _container = new TextBox { Text = existing is null || isId ? item.Container : existing.Container, PlaceholderText = "container (optional)", Visibility = item.Kind is BackupSourceKind.Volume or BackupSourceKind.Postgres or BackupSourceKind.MariaDb or BackupSourceKind.MySql or BackupSourceKind.Mongo or BackupSourceKind.Redis ? Visibility.Visible : Visibility.Collapsed };
             _database = new TextBox { Text = existing?.Database ?? item.Database, PlaceholderText = "database (optional)", Visibility = item.Kind is BackupSourceKind.Postgres or BackupSourceKind.MariaDb or BackupSourceKind.MySql or BackupSourceKind.Mongo ? Visibility.Visible : Visibility.Collapsed };

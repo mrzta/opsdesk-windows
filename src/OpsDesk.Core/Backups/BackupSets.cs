@@ -229,7 +229,7 @@ public sealed class BackupSet
     public string LastRunSummary { get; set; } = "";
     public DateTimeOffset? LastRestoreVerifiedUtc { get; set; }
 
-    /// <summary>Which version of the script was installed on the server. Sets from before 2.2.12 have 0.</summary>
+    /// <summary>Which version of the script was installed on the server. Sets from before 2.2.13 have 0.</summary>
     public int ScriptRevision { get; set; }
 
     /// <summary>The script on the server has known mistakes and must be replaced.</summary>

@@ -2366,7 +2366,15 @@ mod tests {
         let bash = crate::test_bash::bash()?;
         let root = std::env::temp_dir().join(format!("opsdesk-db-{}", std::process::id())).to_string_lossy().replace('\\', "/");
         let code = format!("export ROOT='{root}'\n{tools}\n{settings}\nbash -c {}", &script[start..end]);
-        let output = std::process::Command::new(bash).args(["-c", &code]).output().unwrap();
+        let mut command = std::process::Command::new(bash);
+        command.args(["-c", &code]);
+        // Only what the test sets counts: build machines with a database installed have PGUSER and others set.
+        for (name, _) in std::env::vars_os() {
+            if ["PG", "POSTGRES_", "MYSQL_", "MARIADB_", "MONGO"].iter().any(|start| name.to_string_lossy().starts_with(start)) {
+                command.env_remove(name);
+            }
+        }
+        let output = command.output().unwrap();
         Some(String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr))
     }
 
