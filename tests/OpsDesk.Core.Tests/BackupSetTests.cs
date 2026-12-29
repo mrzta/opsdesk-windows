@@ -94,7 +94,8 @@ public class BackupSetTests
         string script = BackupSetCommands.BuildBackupScript(set);
         Assert.Contains("pg_dump", script);
         Assert.Contains("--stdin --stdin-filename", script);
-        Assert.Contains("--compression auto", script);
+        // restic 0.12 on Ubuntu 22.04 does not know this option, and "auto" is what newer versions do anyway.
+        Assert.DoesNotContain("--compression", script);
         Assert.Contains("--keep-daily 7", script);
         Assert.Contains("--keep-yearly 1", script);
         Assert.Contains("restic check --read-data-subset=5%", script);

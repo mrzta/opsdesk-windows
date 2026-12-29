@@ -18,6 +18,7 @@ public sealed partial class StreamViewerDialog : ContentDialog
     private readonly string _label;
     private readonly string _command;
     private readonly bool _isJob;
+    private readonly Action<string>? _onLine;
     private readonly ConcurrentQueue<string> _incoming = new();
     private readonly List<string> _lines = [];
     private readonly CancellationTokenSource _cts = new();
@@ -28,12 +29,13 @@ public sealed partial class StreamViewerDialog : ContentDialog
     private bool _finished;
     private bool _stopped;
 
-    public StreamViewerDialog(string title, HostCardViewModel host, string command, bool isJob)
+    public StreamViewerDialog(string title, HostCardViewModel host, string command, bool isJob, Action<string>? onLine = null)
     {
         _host = host;
         _label = title;
         _command = command;
         _isJob = isJob;
+        _onLine = onLine;
         InitializeComponent();
         Title = title;
         if (isJob)
@@ -45,6 +47,9 @@ public sealed partial class StreamViewerDialog : ContentDialog
         Loaded += OnLoaded;
         Closed += OnDialogClosed;
     }
+
+    /// <summary>A line of OpsDesk itself between the output of the server.</summary>
+    public void Add(string line) => _incoming.Enqueue(line);
 
     public new Task<ContentDialogResult> ShowAsync() => DialogGate.ShowAsync(this);
 
@@ -69,7 +74,7 @@ public sealed partial class StreamViewerDialog : ContentDialog
         int? exit;
         try
         {
-            exit = await App.ViewModel.StreamHostCommandAsync(_host, _label, _command, line => _incoming.Enqueue(line), _isJob, _cts.Token);
+            exit = await App.ViewModel.StreamHostCommandAsync(_host, _label, _command, line => { _incoming.Enqueue(line); _onLine?.Invoke(line); }, _isJob, _cts.Token);
         }
         catch (Exception ex)
         {

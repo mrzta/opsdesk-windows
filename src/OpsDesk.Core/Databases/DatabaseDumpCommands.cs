@@ -150,5 +150,5 @@ public static class DatabaseDumpCommands
     private static string DatabaseName(DatabaseTarget target) =>
         !string.IsNullOrWhiteSpace(target.Database) ? DbProbe.ValidateDbName(target.Database, "Database name")
         : target.Source == DatabaseSourceKind.Container ? ""
-        : throw new ArgumentException("This server runs on the host itself, so OpsDesk does not know which database you mean. Add it under “Add target” with its database name.", nameof(target));
+        : throw new ArgumentException("This server runs on the host itself, so OpsDesk does not know which database you mean. Choose “Add a database” and enter its database name.", nameof(target));
 }

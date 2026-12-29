@@ -100,14 +100,14 @@ fn kind_label(kind: &str) -> &str {
 
 /// Rows by host and category with the worst first, and a count for every filter.
 pub fn overview(args: &Value) -> Value {
-    let (all, now) = (items(args, "items"), now(args));
+    let (all, now, reading) = (items(args, "items"), now(args), args["reading"] == true);
     let set_of = |item: &Value| items(args, "sets").iter().find(|set| !set["id"].is_null() && set["id"] == item["setId"]);
     let mut rows: Vec<Row> = all.iter().enumerate().map(|(index, item)| row(item, set_of(item), now, index)).collect();
     rows.sort_by(|a, b| (&a.host, a.category, b.grade, &a.name).cmp(&(&b.host, b.category, a.grade, &b.name)));
     let filter = |id: &str, label: &str, bad: &str| {
         let matching = rows.iter().filter(|row| items(&row.value, "filters").iter().any(|filter| filter == id));
         let count = matching.count();
-        json!({ "id": id, "label": label, "count": count, "tone": if all.is_empty() { "Muted" } else if count == 0 { "Good" } else { bad } })
+        json!({ "id": id, "label": label, "count": count, "tone": if all.is_empty() || (reading && count == 0) { "Muted" } else if count == 0 { "Good" } else { bad } })
     };
     let filters = [
         filter(NOT_COVERED, "Not backed up", "Bad"),
@@ -117,7 +117,14 @@ pub fn overview(args: &Value) -> Value {
     ];
     let newest = all.iter().filter_map(|item| Some((moment(item, "lastSnapshotUtc")?.ticks, item))).max_by_key(|(ticks, _)| *ticks);
     let last = newest.and_then(|(_, item)| ago(item, "lastSnapshotUtc", now)).map_or("no snapshot yet".to_owned(), |ago| format!("last snapshot {ago}"));
-    let headline = if all.is_empty() { "Nothing found to back up yet".to_owned() } else { format!("{} · {last}", headline(all, now)) };
+    let at_risk = all.iter().any(|item| text_of(item, "kind") != "Redis" && matches!(grade(item, now).grade, "D" | "F"));
+    let headline = match (reading, all.is_empty()) {
+        // Until every host answered, nothing is known to be protected.
+        (true, _) if !at_risk => "Reading hosts…".to_owned(),
+        (true, _) => format!("{} · {last} · reading hosts…", headline(all, now)),
+        (false, true) => "Nothing found to back up yet".to_owned(),
+        (false, false) => format!("{} · {last}", headline(all, now)),
+    };
     json!({ "headline": headline, "filters": filters, "rows": rows.into_iter().map(|row| row.value).collect::<Vec<_>>() })
 }
 
@@ -225,6 +232,18 @@ mod tests {
         assert_eq!(order, [1, 0, 2]);
         assert_eq!((count(&view, NOT_COVERED), count(&view, FAILED)), (1, 0));
         assert_eq!((&view["rows"][1]["tone"], &view["rows"][2]["tone"]), (&json!("Good"), &json!("Muted")));
+    }
+
+    #[test]
+    fn nothing_is_called_protected_before_every_host_answered() {
+        let view = |covered: bool, reading: bool| {
+            let items = json!([item("a", "Volume", if covered { "s".into() } else { Value::Null })]);
+            overview(&json!({ "items": items, "sets": [{ "id": "s", "lastRunOk": true }], "now": NOW, "reading": reading }))
+        };
+        assert_eq!(view(true, true)["headline"], "Reading hosts…");
+        assert_eq!(view(true, true)["filters"][0]["tone"], "Muted");
+        assert!(text_of(&view(true, false), "headline").starts_with("1 item, and it is protected"));
+        assert!(text_of(&view(false, true), "headline").starts_with("1 item, and it is at risk"));
     }
 
     #[test]

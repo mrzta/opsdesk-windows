@@ -238,7 +238,7 @@ public sealed partial class MonitorsPage : Page
         int dual = Service.Items.Count(i => i.Definition.DualVantage);
         MonitorGap? gap = Service.LastGap;
         VantageText.Text = "Checks run from This PC" + (dual > 0 ? $" · {dual} also check from host" : "")
-            + (gap is null ? " · No monitoring gaps recorded" : $" · Last monitoring gap {gap.StartUtc.LocalDateTime:t}–{gap.EndUtc.LocalDateTime:t} ({gap.Reason.ToLowerInvariant()}), shown grey, never counted as downtime");
+            + (gap is null ? " · No monitoring gaps recorded" : $" · Last monitoring gap {gap.StartUtc.LocalDateTime:t}–{gap.EndUtc.LocalDateTime:t} ({gap.Reason}), shown grey, never counted as downtime");
         ToolTipService.SetToolTip(VantageText, gap is null ? null : $"{gap.StartUtc.LocalDateTime:G} – {gap.EndUtc.LocalDateTime:G}");
     }
 

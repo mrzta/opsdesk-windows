@@ -266,7 +266,12 @@ public sealed partial class MainViewModel
 
     partial void OnPollIntervalSecondsChanged(int value)
     {
-        if (_initialized && AutoPollEnabled)
-            StartAllStreams();
+        // An emptied number box is no number at all.
+        int valid = Math.Clamp(value, 1, 60);
+        if (valid != value) { PollIntervalSeconds = valid; return; }
+        if (!_initialized) return;
+        App.UiSettings.Settings.RefreshSeconds = valid;
+        App.UiSettings.Save();
+        if (AutoPollEnabled) StartAllStreams();
     }
 }

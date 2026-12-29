@@ -84,8 +84,12 @@ public sealed class HostKeyPromptTests
 
         int again = 0;
         HostKeyGuard.ConfirmChange = (_, _) => { again++; return Task.FromResult(HostKeyPrompt.Unavailable); };
-        HostKeyGuard.ResetDeclined();
-        HostKeyGuard.AskUser(new HostKeyChange("h.example.com", 22, "ssh-ed25519", "old", "fp-unavailable"));
-        Assert.Equal(1, again); // forgetting keys clears the backoff
+        // Many times, because an answer that comes at once used to stay behind now and then.
+        for (int i = 1; i <= 2000; i++)
+        {
+            HostKeyGuard.ResetDeclined();
+            HostKeyGuard.AskUser(new HostKeyChange("h.example.com", 22, "ssh-ed25519", "old", "fp-unavailable"));
+            Assert.Equal(i, again); // forgetting keys clears the backoff
+        }
     }
 }

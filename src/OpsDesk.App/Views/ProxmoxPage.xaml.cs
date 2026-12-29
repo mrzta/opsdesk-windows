@@ -79,6 +79,7 @@ public sealed partial class ProxmoxPage : Page
     private async Task RefreshAsync(bool silent = false, bool force = false)
     {
         if (Host is not { } host || (_refreshing && silent)) return;
+        if (_shownHost != host.Id) SubText.Text = "";
         if (!force && host.OfflineReason is { } offline)
         {
             Results.ShowProblem(host.Name, offline, () => RefreshAsync(force: true));
@@ -100,7 +101,8 @@ public sealed partial class ProxmoxPage : Page
             {
                 string why = inv.CombinedOutput.Trim();
                 Results.ShowProblem(host.Name, inv.NotReached ? inv.StdErr
-                    : "This does not look like a Proxmox server, or OpsDesk may not read it." + (why.Length > 0 ? " It answered: " + why[..Math.Min(160, why.Length)] : ""), () => RefreshAsync(force: true));
+                    : why.Contains("not found", StringComparison.Ordinal) && !why.Contains("/cluster", StringComparison.Ordinal) ? "This is not a Proxmox server."
+                        : "This does not look like a Proxmox server, or OpsDesk may not read it." + (why.Length > 0 ? " It answered: " + why[..Math.Min(160, why.Length)] : ""), () => RefreshAsync(force: true));
                 SubText.Text = "";
                 return;
             }
@@ -137,6 +139,12 @@ public sealed partial class ProxmoxPage : Page
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24 };
             row.Children.Add(PageKit.Text(n.Name, 15, true, wrap: false));
+            if (n.Status is not ("online" or ""))
+            {
+                row.Children.Add(PageKit.Text("Offline", 12, true, PageKit.Bad, wrap: false));
+                NodesPanel.Children.Add(PageKit.Card(row));
+                continue;
+            }
             row.Children.Add(PageKit.Text($"CPU {n.CpuPercent:F0}% of {n.MaxCpu}", 12, fg: PageKit.Muted, wrap: false));
             row.Children.Add(PageKit.Text($"RAM {PageKit.Bytes(n.Mem)} / {PageKit.Bytes(n.MaxMem)}", 12, fg: PageKit.Muted, wrap: false));
             row.Children.Add(PageKit.Text($"up {PageKit.Duration(n.Uptime)}", 12, fg: PageKit.Muted, wrap: false));
@@ -170,7 +178,7 @@ public sealed partial class ProxmoxPage : Page
         {
             var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 6, 12, 6) };
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            row.Children.Add(PageKit.Text(t.Running ? "RUNNING" : t.Failed ? "Failed" : "OK", 10, true, t.Running ? PageKit.Warn : t.Failed ? PageKit.Bad : PageKit.Good, wrap: false));
+            row.Children.Add(PageKit.Text(t.Running ? "Running" : t.Failed ? "Failed" : "OK", 10, true, t.Running ? PageKit.Warn : t.Failed ? PageKit.Bad : PageKit.Good, wrap: false));
             row.Children.Add(PageKit.Text($"{t.Type} {t.Id}".Trim(), 12, true, wrap: false));
             row.Children.Add(PageKit.Text($"{t.Start.ToLocalTime():dd MMM HH:mm}  ·  {t.User}", 12, fg: PageKit.Muted, wrap: false));
             if (t.Failed) row.Children.Add(PageKit.Text(t.Status, 12, fg: PageKit.Bad, wrap: false));

@@ -23,7 +23,7 @@ public sealed partial class KubernetesPage
     {
         NetworkingPanel.Children.Clear();
         NetworkingPanel.Children.Add(PageKit.Text(
-            "Read-only network inventory. Monitor and certificate imports change OpsDesk only; wildcard and loopback targets are skipped.",
+            "What the cluster makes reachable. The buttons for monitors and certificates only add something to OpsDesk, not to the cluster.",
             11, fg: PageKit.Muted));
 
         K8sNetworkingCore coreParsed = K8sParser.ParseNetworkingCore(core.StdOut);
@@ -111,7 +111,9 @@ public sealed partial class KubernetesPage
             {
                 string health = $"{endpoint.Ready.Count} ready";
                 if (endpoint.NotReady.Count > 0) health += $" · {endpoint.NotReady.Count} not ready";
-                body.Children.Add(PageKit.Text("Endpoints: " + health, 11, fg: endpoint.NotReady.Count > 0 ? PageKit.Warn : PageKit.Good));
+                bool nobody = endpoint.Ready.Count == 0;
+                body.Children.Add(PageKit.Text(nobody ? "No pod is ready, so this service does not answer" + (endpoint.NotReady.Count > 0 ? $" ({endpoint.NotReady.Count} not ready)" : "") : "Pods behind it: " + health,
+                    11, fg: nobody ? PageKit.Bad : endpoint.NotReady.Count > 0 ? PageKit.Warn : PageKit.Good));
             }
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -123,7 +125,7 @@ public sealed partial class KubernetesPage
             {
                 var forward = SmallAction("Port-forward");
                 int remote = firstPort.Port;
-                forward.Click += (_, _) => UiSafe.Fire(PortForwardServiceAsync(host, service, remote), "K8sForwardService");
+                forward.Click += (_, _) => UiSafe.Fire(ForwardAsync(host, "service", service.Ns, service.Name, 0, remote), "K8sForwardService");
                 actions.Children.Add(forward);
             }
             body.Children.Add(HorizontalActions(actions));
@@ -348,38 +350,6 @@ public sealed partial class KubernetesPage
     {
         string raw = Kubectl.Describe(kind, ns, name);
         await ShowQuietOutputAsync($"{kind} {ns}/{name}", host, raw, 45);
-    }
-
-    private async Task PortForwardServiceAsync(HostCardViewModel host, K8sService service, int remotePort)
-    {
-        if (service.Ports.Count == 0) { ShowStatus("This service has no ports.", InfoBarSeverity.Warning); return; }
-        int localPort = remotePort;
-        string raw = Kubectl.PortForward("service", service.Ns, service.Name, localPort, remotePort);
-        var tunnel = new TunnelConfig
-        {
-            Name = $"k8s-{service.Name}-{localPort}",
-            HostId = host.Id,
-            Direction = TunnelDirection.Local,
-            BindAddress = "127.0.0.1",
-            LocalPort = localPort,
-            RemoteHost = "127.0.0.1",
-            RemotePort = remotePort,
-            AutoReconnect = true,
-            LaunchUrlScheme = remotePort is 443 or 8443 ? "https" : "http",
-            LaunchPath = "/"
-        };
-        TunnelRuntimeState state;
-        try { state = await App.Tunnels.StartAsync(tunnel, host.Config); }
-        catch (Exception ex) { ShowStatus("Tunnel failed: " + PageKit.Why(ex), InfoBarSeverity.Error); return; }
-        if (state.Status != TunnelStatus.Active || state.BoundPort <= 0)
-        {
-            ShowStatus("Tunnel failed: " + (state.LastError ?? "unknown error"), InfoBarSeverity.Error);
-            return;
-        }
-        string? url = SshTunnelManager.BuildBrowserUrl(tunnel, state.BoundPort);
-        if (!string.IsNullOrEmpty(url)) SafeLauncher.TryOpenBrowser(url, out _);
-        var stream = new StreamViewerDialog($"Port-forward {service.Name} (:{state.BoundPort})", host, raw, isJob: false) { XamlRoot = XamlRoot };
-        await stream.ShowAsync();
     }
 
     private void ImportRouteMonitors(IEnumerable<string> hosts, int port)

@@ -14,7 +14,7 @@ public sealed record K8sPod(string Ns, string Name, string Phase, bool Ready, in
     public IReadOnlyList<string> Containers { get; init; } = [];
 }
 
-public sealed record K8sNode(string Name, bool Ready, string Roles, string KubeletVersion, bool CpuPressure, bool MemoryPressure);
+public sealed record K8sNode(string Name, bool Ready, string Roles, string KubeletVersion, bool CpuPressure, bool MemoryPressure, bool Cordoned = false);
 public sealed record K8sEvent(string Namespace, string Kind, string Name, string Reason, string Message, string Type, int Count, DateTimeOffset? LastSeen);
 public sealed record HelmRelease(string Name, string Namespace, int Revision, string Status, string Chart, string Updated);
 
@@ -58,8 +58,8 @@ public static partial class Kubectl
         RustCore.K8sCommand("trigger_job", new { cron = cronName, ns, job = jobName, elevation = (int)elevation });
     public static string Events(string ns = "all", PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None) =>
         RustCore.K8sCommand("events", new { ns, elevation = (int)elevation });
-    public static string PortForward(string kind, string ns, string name, int localPort, int remotePort, PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None) =>
-        RustCore.K8sCommand("port_forward", new { kind, ns, name, local_port = localPort, remote_port = remotePort, elevation = (int)elevation });
+    public static string PortForward(string kind, string ns, string name, int remotePort, PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None) =>
+        RustCore.K8sCommand("port_forward", new { kind, ns, name, remote_port = remotePort, elevation = (int)elevation });
     public static string DeletePod(string ns, string name, PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None) =>
         RustCore.K8sCommand("delete_pod", new { ns, name, elevation = (int)elevation });
     public static string Drain(string node, PrivilegeEscalationMode elevation = PrivilegeEscalationMode.None) =>
@@ -76,6 +76,12 @@ public static partial class Kubectl
 
 public static partial class K8sParser
 {
+    private sealed record ForwardedPort(int Port);
+
+    /// <summary>The port of the server that kubectl listens on, when this line of its output names it.</summary>
+    public static int? PortForwardedFrom(string? line) =>
+        RustCore.K8sParseList<ForwardedPort>("forwarded_port", line) is [{ } found, ..] ? found.Port : null;
+
     public static IReadOnlyList<K8sPod> ParsePods(string? json) =>
         RustCore.K8sParseList<K8sPod>("pods", json);
     public static IReadOnlyList<K8sNode> ParseNodes(string? json) =>

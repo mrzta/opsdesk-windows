@@ -25,7 +25,7 @@ public sealed partial class BackupsPage
         ScriptBar.IsOpen = old.Count > 0;
         if (old.Count == 0) return;
         ScriptBar.Title = old.Count == 1 ? $"The backup script of {old[0].Name} on {old[0].HostName} has to be updated" : $"The backup scripts of {old.Count} sets have to be updated";
-        ScriptBar.Message = "Scripts from before version 2.2.13 can delete backups: when they clean up, only the newest snapshot of the whole set stays for each day. Snapshots and passwords are not changed by the update.";
+        ScriptBar.Message = "Scripts from before version 2.2.15 can lose backups, for example when a database is down for some days. Snapshots and passwords are not changed by the update.";
     }
 
     private void OnUpdateScriptsClick(object sender, RoutedEventArgs e) => UiSafe.Fire(UpdateScriptsAsync(), nameof(OnUpdateScriptsClick));

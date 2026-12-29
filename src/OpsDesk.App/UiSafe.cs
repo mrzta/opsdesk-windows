@@ -21,6 +21,8 @@ internal static class UiSafe
         catch (Exception ex)
         {
             AppLog.Error("UI", LogEvents.Unhandled, $"Handler '{handler}' failed: {ex.Message}", ex);
+            try { App.MainWindowInstance?.ShowProblem(Views.PageKit.Why(ex)); }
+            catch (Exception) { /* the window is closing */ }
         }
     }
 }

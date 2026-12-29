@@ -46,7 +46,7 @@ public sealed partial class AlertCenter : ObservableObject
         {
             bool ok = await SendLocked(message, severity);
             if (ok) AppLog.Info("Alert", LogEvents.AlertFired, $"Notification delivered: {subject}");
-            else AppLog.Warn("Alert", LogEvents.AlertFired, $"Notification delivery FAILED for: {subject}. Check Settings › Notifications and use Send test.");
+            else AppLog.Warn("Alert", LogEvents.AlertFired, $"Notification delivery FAILED for: {subject}. Check the channel on the Alerts page and use Send test.");
         }
         catch (Exception ex)
         {

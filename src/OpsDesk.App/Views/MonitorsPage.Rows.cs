@@ -44,7 +44,19 @@ public sealed class MonitorRowSelector : DataTemplateSelector
 /// <summary>Shared column layout of the header and every row, so they always line up.</summary>
 internal static class MonitorColumns
 {
-    public static bool Narrow { get; set; }
+    public static bool Narrow
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The list reuses its rows, so the ones it has must follow the header.</summary>
+    public static event Action? Changed;
 
     public static readonly string[] Headers = ["Status", "Monitor", "Host / container", "Uptime 24h · 7d · 30d", "Response 24h · p95", "Last 90 checks", "Last check", ""];
 
@@ -94,6 +106,13 @@ public sealed partial class MonitorRowView : Grid
     {
         Height = 44;
         MonitorColumns.Apply(this);
+        Loaded += (_, _) =>
+        {
+            MonitorColumns.Changed -= ApplyColumns;
+            MonitorColumns.Changed += ApplyColumns;
+            ApplyColumns();
+        };
+        Unloaded += (_, _) => MonitorColumns.Changed -= ApplyColumns;
 
         var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         status.Children.Add(_statusIcon);
@@ -157,6 +176,8 @@ public sealed partial class MonitorRowView : Grid
         SetColumn(e, col);
         Children.Add(e);
     }
+
+    private void ApplyColumns() => MonitorColumns.Apply(this);
 
     private void OnItemChanged(MonitorItem? old, MonitorItem? now)
     {
@@ -240,8 +261,8 @@ public sealed partial class MonitorRowView : Grid
         _beats.Children.Clear();
         if (Item is not { } m || _beats.ActualWidth <= 0) return;
         const int slots = 90;
-        double gap = 1.5;
-        double w = Math.Max(1, (_beats.ActualWidth - gap * (slots - 1)) / slots);
+        // All of them always fit: in a narrow window the bars and the space between them get thinner.
+        double pitch = _beats.ActualWidth / slots, gap = Math.Min(1.5, pitch * 0.4), w = pitch - gap;
         int offset = slots - m.Beats.Count;
         Brush up = new SolidColorBrush(Theming.StatusColors.Ok), down = new SolidColorBrush(Theming.StatusColors.Critical),
             deg = new SolidColorBrush(Theming.StatusColors.Warning), none = new SolidColorBrush(Theming.StatusColors.Neutral) { Opacity = 0.45 };

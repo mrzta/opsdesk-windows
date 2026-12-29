@@ -1,7 +1,7 @@
 name: Build
 
 # Every push to any branch builds and tests the app, its setup program and the unsigned x64 + ARM64 Store upload, then publishes them as a GitHub release.
-# A failed build or test publishes nothing. A manual run only builds. scripts/Get-BuildVersion.ps1 sets the version.
+# It also tests the backup scripts with the real tools on Linux. A failed build or test publishes nothing. A manual run only builds. scripts/Get-BuildVersion.ps1 sets the version.
 on:
   push:
     branches: ['**']
@@ -129,8 +129,70 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Real restic, borg, systemd, Docker and databases: back up, clean up, damage, restore and compare.
+  backups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - 'backups::real_tests::files_'
+          - 'backups::real_tests::databases_'
+          - 'backups::real_tests::a_ backups::real_tests::volumes_ backups::real_tests::repositories_ databases::tests::real_'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq restic borgbackup sqlite3 >/dev/null
+          restic version; borg --version; docker --version
+
+      - name: Build the tests
+        run: |
+          rustup toolchain install
+          cargo test --locked --manifest-path rust/opsdesk-core/Cargo.toml --lib --no-run --message-format json | jq -r 'select(.executable) | .executable' > exe
+
+      - name: Back up, damage, restore, compare
+        run: |
+          code=0
+          for part in ${{ matrix.part }}; do sudo OPSDESK_REAL_TESTS=yes "$(cat exe)" "$part" --ignored --test-threads 1 --nocapture || code=1; done
+          exit $code
+
+  # The versions of restic and borg that other servers have.
+  backups-elsewhere:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:22.04', 'ubuntu:24.04', 'fedora:latest', 'rockylinux/rockylinux:9']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the tests
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+          mkdir -p bin
+          cp "$(cargo test --locked --manifest-path rust/opsdesk-core/Cargo.toml --lib --no-run --target x86_64-unknown-linux-musl --message-format json | jq -r 'select(.executable) | .executable')" bin/tests
+
+      - name: Back up, damage, restore, compare
+        run: |
+          docker run --rm --init --privileged -v "$PWD/bin:/t:ro" -e OPSDESK_REAL_TESTS=yes ${{ matrix.image }} bash -c '
+            if command -v apt-get >/dev/null; then export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq restic borgbackup sqlite3 openssl procps cron >/dev/null
+            else dnf install -y -q epel-release >/dev/null 2>&1; dnf install -y -q restic borgbackup sqlite openssl procps-ng diffutils findutils >/dev/null 2>&1; fi
+            printf "#!/bin/sh\nexit 0\n" > /usr/local/bin/systemctl; chmod 755 /usr/local/bin/systemctl
+            restic version; borg --version
+            /t/tests backups::real_tests::files_ --ignored --test-threads 1'
+
   release:
-    needs: [windows-x64, store-package]
+    needs: [windows-x64, store-package, backups, backups-elsewhere]
     if: github.event_name == 'push'
     runs-on: windows-latest
     timeout-minutes: 20

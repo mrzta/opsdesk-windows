@@ -28,6 +28,9 @@ public sealed class UiSettings
     /// <summary>The user answered whether OpsDesk keeps running when its window is closed.</summary>
     public bool CloseExplained { get; set; }
 
+    /// <summary>How often the live figures of the servers change, 1 to 60.</summary>
+    public int RefreshSeconds { get; set; } = 1;
+
     public static double ClampFontSize(double size) =>
         double.IsFinite(size) ? Math.Clamp(size, MinTerminalFontSize, MaxTerminalFontSize) : DefaultTerminalFontSize;
 
@@ -67,6 +70,7 @@ public sealed class UiSettingsStore
                 {
                     loaded.Theme = UiSettings.NormalizeTheme(loaded.Theme);
                     loaded.TerminalFontSize = UiSettings.ClampFontSize(loaded.TerminalFontSize);
+                    loaded.RefreshSeconds = Math.Clamp(loaded.RefreshSeconds, 1, 60);
                     return loaded;
                 }
             }

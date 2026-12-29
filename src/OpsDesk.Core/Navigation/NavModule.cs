@@ -85,7 +85,7 @@ public static class NavModuleCatalog
         "ai" => "assistant chat llm openai",
         "fleet" => "update upgrade reboot restart command script batch all servers cron schedule job",
         "setup" => "help guide start onboarding",
-        "discover" => "add server host import find network ssh config",
+        "discover" => "add server host discover import find network ssh config",
         "settings" => "theme dark light options preferences update version",
         _ => ""
     };

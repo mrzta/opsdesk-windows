@@ -122,6 +122,7 @@ public static class HostKeyGuard
         // Brief backoff when the prompt couldn't be shown, so reconnect loops don't keep re-raising the window.
         if (UnavailableAt.TryGetValue(key, out DateTime unavailable) && DateTime.UtcNow - unavailable < UnavailableBackoff) return false;
 
+        if (Pending.TryGetValue(key, out Task<bool>? answered) && answered.IsCompleted) Pending.TryRemove(new(key, answered));
         Task<bool> ask = Pending.GetOrAdd(key, k => Task.Run(async () =>
         {
             using var cts = new CancellationTokenSource(PromptTimeout);
@@ -139,10 +140,6 @@ public static class HostKeyGuard
                 UnavailableAt[key] = DateTime.UtcNow;
                 return false;
             }
-            finally
-            {
-                Pending.TryRemove(key, out _);
-            }
         }));
 
         try
@@ -154,6 +151,11 @@ public static class HostKeyGuard
             return ask.GetAwaiter().GetResult();
         }
         catch { return false; }
+        finally
+        {
+            // Not inside the task: one that is answered at once would try to remove itself before it is in the list, and stay there.
+            if (ask.IsCompleted) Pending.TryRemove(new(key, ask));
+        }
     }
 }
 

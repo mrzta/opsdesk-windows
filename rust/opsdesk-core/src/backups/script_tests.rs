@@ -12,6 +12,7 @@ use crate::test_bash::bash;
 const TOOLS: &str = r#"
 LOG="$ROOT/log"; : > "$LOG"; export HOME="$ROOT"
 sleep(){ :; }
+timeout(){ shift; "$@"; }
 install(){ command mkdir -p "${@: -1}"; }
 openssl(){ echo random; }
 date(){ case "$*" in +%u) echo 3;; +%d) echo 15;; *) command date "$@";; esac; }
@@ -19,10 +20,16 @@ docker(){
   echo "docker $*" >> "$LOG"
   case "$*" in
     "ps -q"*) echo app-1;;
-    "volume inspect"*gone*) return 1;;
+    *.device*) echo "${DEVICE:-}";;
+    "volume inspect"*gone*) [ -e "$ROOT/created" ] && echo "$ROOT/volume";;
+    "volume create"*) touch "$ROOT/created";;
     "volume inspect"*) echo "$ROOT/volume";;
     *State.Running*) echo true;;
     *Config.Image*) echo postgres:17;;
+    *pg_database*|*information_schema.schemata*) [ -n "${GONE:-}" ] || echo 1;;
+    *pg_roles*) echo app;;
+    *pg_dumpall*) echo roles;;
+    *pg_dump*|*mariadb-dump*) echo dump;;
     *"select count"*) echo "${TABLES:-4}";;
     *pg_isready*) [ -z "${NEVER_READY:-}" ];;
     "exec -i"*) cat >> "$ROOT/received";;
@@ -33,6 +40,7 @@ restic(){
   case "$1" in
     dump) [ -z "${DAMAGED:-}" ] || return 1; printf 'CREATE DATABASE `app`;\nUSE `app`;\nCREATE TABLE t;\n';;
     backup) case "$*" in *--stdin*) cat >/dev/null;; esac; [ -z "${NO_BACKUP:-}" ];;
+    snapshots) echo '[{"short_id":"0a"}]';;
     restore) while [ "$1" != --target ]; do shift; done; [ -n "${EMPTY:-}" ] || echo data > "$2/file";;
     ls) [ -n "${EMPTY:-}" ] || printf '%s\n' "snapshot 1 of [x]:" "${@: -1}";;
   esac
@@ -56,12 +64,15 @@ forget(){ sort -t'|' -k2,2n -k1,1n "$STORE" | awk -F'|' -v by="$1" -v h="$host" 
 restic(){
   echo "restic $*" >> "$LOG"; local what=$1; shift; options "$@"
   case "$what" in
-    backup) local data=${LIVE:-live} id; [ -z "$file" ] && file=${words[0]} || data=$(tr '\n' ' '); [ -z "${NO_BACKUP:-}" ] || return 1
+    backup) local data=${CONTENT:-live} id code=0; [ -z "$file" ] && file=${words[0]} || data=$(tr '\n' ' '); [ -z "${NO_BACKUP:-}" ] || return 1
+      # Without any input the real one saves a snapshot that lacks the file, and ends with 3.
+      [ -n "$data" ] || { data=nothing; code=3; }
       id=$(printf '%08x' $(( $(wc -l < "$ROOT/count" 2>/dev/null || echo 0) + 1 ))); echo >> "$ROOT/count"
-      echo "$id|$DAY|${host:-real-host}|$tag|$file|$data" >> "$STORE"; echo "snapshot $id saved";;
+      echo "$id|$DAY|${host:-real-host}|$tag|$file|$data" >> "$STORE"; echo "snapshot $id saved"; return $code;;
     forget) if [ ${#words[@]} -gt 0 ]; then grep -v "^${words[0]}|" "$STORE" > "$STORE.new"; mv "$STORE.new" "$STORE"; else forget "$group"; fi;;
-    ls) echo "snapshot of [x]:"; found=$(pick | tail -n1); [ -z "$found" ] || cut -d'|' -f5 <<< "$found";;
-    restore|dump) found=$(pick | tail -n1); [ -n "$found" ] || return 1; echo "restored: $(cut -d'|' -f6 <<< "$found")" >> "$LOG";;
+    snapshots) pick | cut -d'|' -f1 | sed 's/.*/{"short_id":"&"}/' | tr '\n' ',';;
+    ls) echo "snapshot of [x]:"; found=$(grep "^${words[0]}|" "$STORE"); [ "${found##*|}" = nothing ] || cut -d'|' -f5 <<< "$found";;
+    restore|dump) found=$(grep "^${words[0]}|" "$STORE"); [ -n "$found" ] || return 1; echo "restored: ${found##*|}" >> "$LOG";;
   esac
 }
 borg(){
@@ -93,7 +104,9 @@ fn run(script: &str, setup: &str) -> Option<Run> {
     let script = script
         .replace("/etc/opsdesk/backup", &format!("{local}/etc"))
         .replace("/var/lib/opsdesk-backup", &format!("{local}/var"))
-        .replace("/var/restore", &format!("{local}/restore"));
+        .replace("/var/restore", &format!("{local}/restore"))
+        // The live folder is there, unless a test says that it is gone.
+        .replace("[ ! -e '/srv/app' ]", "[ -n \"${GONE:-}\" ]");
     std::fs::write(root.join("run.sh"), format!("ROOT='{local}'\n{setup}\n{TOOLS}\n{script}")).unwrap();
     let Some(bash) = bash() else {
         eprintln!("bash is not installed; script not run");
@@ -290,7 +303,7 @@ fn a_run_that_is_cut_short_did_not_succeed_and_undoes_the_hooks() {
     let mut hooked = set("Path", "Restic");
     hooked["hooks"] = json!([{ "when": "PreBackup", "command": "echo maintenance on" }, { "when": "PostBackup", "command": "echo maintenance off" }]);
     let script = call("setScript", &json!({ "set": hooked })).unwrap();
-    let stop = "restic(){ kill -TERM $$; command sleep 1; }";
+    let stop = "restic(){ [ \"$1\" = backup ] || return 0; kill -TERM $$; command sleep 1; }";
     let Some(cut) = run(&format!("{stop}\n{}", script.as_str().unwrap()), "") else { return };
     assert!(!cut.ok && cut.status["result"] == "failed", "{} {}", cut.status, cut.log);
     assert_eq!(cut.log.matches("maintenance off").count(), 1, "{}", cut.log);
@@ -328,7 +341,7 @@ fn an_in_place_restore_uses_the_backup_and_not_the_safety_snapshot() {
     let plan = call("restorePlan", &args).unwrap();
     // Another server keeps the same folder in the same repository, and its backup is newer.
     let before = "printf '%s\\n' '0000000a|9|web-01|opsdesk-nightly,src-path|/srv/app|good' '0000000b|10|web-02|opsdesk-nightly,src-path|/srv/app|other server' > \"$STORE\"";
-    let script = format!("{STORE}\n{before}\nLIVE=damaged\n{}", plan["script"].as_str().unwrap());
+    let script = format!("{STORE}\n{before}\nCONTENT=damaged\n{}", plan["script"].as_str().unwrap());
     let Some(run) = run(&script, "") else { return };
     assert!(run.ok && run.store.contains("|damaged"), "no safety snapshot: {}\n{}", run.store, run.log);
     assert!(run.log.contains("restored: good"), "{}", run.log);
@@ -358,4 +371,78 @@ fn an_update_keeps_credentials_and_puts_everything_back_when_it_fails() {
     let wrong = json!({ "33333333-3333-3333-3333-333333333333": { "password": "typed by mistake" } });
     let refused = go(wrong, "return 1").unwrap();
     assert!(refused.log.contains("refused") && refused.log.contains("pass=old-password") && refused.log.contains("repo=s3:old"), "{}", refused.log);
+}
+
+#[test]
+fn a_database_that_is_down_leaves_no_empty_snapshot() {
+    let down = "docker(){ return 1; }";
+    let script = call("setScript", &json!({ "set": set("Postgres", "Restic") })).unwrap();
+    let Some(run) = run(&format!("{STORE}\n{down}\n{}", script.as_str().unwrap()), "") else { return };
+    assert!(!run.ok && run.status["result"] == "failed" && run.store.is_empty(), "{}\n{}", run.store, run.log);
+}
+
+#[test]
+fn the_newest_complete_backup_is_restored() {
+    let plan = plan("Postgres", "Restic", "Test", "");
+    let file = "/db-nightly-web-01-postgres-app.dump";
+    // What scripts from before revision 3 left when the database was down.
+    let before = format!("printf '%s\\n' '0000000a|9|web-01|opsdesk-nightly|{file}|good' '0000000b|10|web-01|opsdesk-nightly|{file}|nothing' > \"$STORE\"");
+    let Some(run) = run(&format!("{STORE}\n{before}\n{}", plan["script"].as_str().unwrap()), "") else { return };
+    assert!(run.log.contains("restored: good") && run.log.contains("0000000b is empty"), "{}", run.log);
+}
+
+#[test]
+fn live_data_that_is_gone_can_be_put_back() {
+    // Nothing to save first, so that step must not stop the restore.
+    for (kind, target) in [("Postgres", "app"), ("MariaDb", "app"), ("Path", "/srv/app"), ("Volume", "gone")] {
+        let mut set = set(kind, "Restic");
+        set["sources"][0]["volume"] = "gone".into();
+        set["sources"][0]["container"] = if kind == "Path" { "" } else { "app-1" }.into();
+        let args = json!({ "set": set, "repo": set["repositories"][0], "source": set["sources"][0], "mode": "InPlace", "target": target,
+            "snapshotId": "latest", "now": "2026-12-01T00:00:00Z" });
+        let plan = call("restorePlan", &args).unwrap();
+        // `restic restore --target /` is not allowed to write here.
+        let script = plan["script"].as_str().unwrap().replace("--target / ", "--target \"$ROOT\" ");
+        let Some(run) = run(&script, "GONE=1") else { return };
+        assert!(run.ok && run.log.contains("nothing to save first") && !run.log.contains("restic backup"), "{kind}: {}", run.log);
+        assert_eq!(run.log.contains("createdb"), kind == "Postgres");
+    }
+}
+
+#[test]
+fn a_temporary_database_has_one_password() {
+    // MariaDB takes it from one variable and its client gets it from another.
+    let plan = plan("MariaDb", "Restic", "Test", "");
+    let script = plan["script"].as_str().unwrap();
+    assert!(script.contains("-e MARIADB_ROOT_PASSWORD=\"$PW\" -e MYSQL_ROOT_PASSWORD=\"$PW\"") && script.matches("openssl rand").count() == 1);
+}
+
+#[test]
+fn a_run_first_removes_the_lock_of_a_crash() {
+    let Some(run) = backup(&set("Path", "Restic"), "") else { return };
+    assert!(run.log.find("restic unlock").unwrap() < run.log.find("restic backup").unwrap(), "{}", run.log);
+}
+
+#[test]
+fn a_volume_that_is_not_mounted_is_not_saved_empty() {
+    let Some(run) = backup(&set("Volume", "Restic"), "DEVICE=:/share; mountpoint(){ return 1; }") else { return };
+    assert!(!run.ok && run.status["result"] == "failed" && !run.log.contains("restic backup") && run.log.contains("nothing was saved"), "{}", run.log);
+    assert!(backup(&set("Volume", "Restic"), "DEVICE=:/share; mountpoint(){ :; }").unwrap().ok);
+}
+
+#[test]
+fn a_new_bucket_is_made_before_it_is_opened() {
+    let script = call("setInstall", &json!({ "set": set("Path", "Restic"), "credentials": {} })).unwrap();
+    let script = script.as_str().unwrap();
+    assert!(script.find("restic init").unwrap() < script.find("restic cat config").unwrap());
+}
+
+#[test]
+fn borg_knows_its_own_machine() {
+    let set = set("Path", "Borg");
+    let file = call("setEnvFile", &json!({ "set": set, "repo": set["repositories"][0], "credentials": {} })).unwrap();
+    // Strict like the installer, which must not stop where there is no machine-id.
+    let strict = "set -euo pipefail; cat(){ return 1; }";
+    let Some(run) = run(&format!("{strict}\n{}\necho \"id=$BORG_HOST_ID\"", file.as_str().unwrap()), "") else { return };
+    assert!(run.ok && run.log.contains("id=") && !run.log.contains("id=-") && !run.log.contains("id=\n"), "{}", run.log);
 }

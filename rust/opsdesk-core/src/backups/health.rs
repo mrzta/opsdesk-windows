@@ -112,7 +112,7 @@ pub fn notices(args: &Value) -> Vec<Value> {
             }));
         };
         if !items(set, "sources").is_empty() && int(set, "scriptRevision") < REVISION {
-            let reason = "Its script on the server is outdated and can delete backups. Open Backups and update it";
+            let reason = "Its script on the server is outdated and can lose backups. Open Backups and update it";
             add(format!("backup-script:{id}"), "BackupFailed", "Critical", reason, text_of(set, "createdUtc"));
         }
         if set["lastRunOk"] == false {
@@ -349,8 +349,10 @@ pub fn summarize(args: &Value) -> Value {
 pub fn headline(all: &[Value], now: i64) -> String {
     let relevant: Vec<&Value> = all.iter().filter(|item| text_of(item, "kind") != "Redis").collect();
     let at_risk = relevant.iter().filter(|item| matches!(grade(item, now).grade, "D" | "F")).count();
-    match at_risk {
-        0 => format!("All {} items are protected", relevant.len()),
-        count => format!("{count} of {} items at risk", relevant.len()),
+    match (at_risk, relevant.len()) {
+        (0, 1) => "1 item, and it is protected".to_owned(),
+        (0, all) => format!("All {all} items are protected"),
+        (_, 1) => "1 item, and it is at risk".to_owned(),
+        (count, all) => format!("{count} of {all} items at risk"),
     }
 }

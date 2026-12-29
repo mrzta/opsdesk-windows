@@ -27,7 +27,7 @@ public sealed partial class KubernetesPage
     {
         ConfigPanel.Children.Clear();
         ConfigPanel.Children.Add(PageKit.Text(
-            "Secret payloads are never fetched by the inventory. ConfigMap data and optional Secret inspection are separate quiet-only views. GitOps status uses projected fields, not inline values.",
+            "The values of secrets are only read when you ask for one, and never written to a log.",
             11, fg: PageKit.Muted));
 
         RenderConfigMaps(host, configMaps);

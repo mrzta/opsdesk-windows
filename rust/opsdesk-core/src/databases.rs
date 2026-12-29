@@ -2392,6 +2392,55 @@ mod tests {
         assert!(mongo.contains("--username root --config") && mongo.contains("--db shop --archive") && !mongo.contains("pw"), "{mongo}");
     }
 
+    /// With real databases in Docker. Changes the machine, so only the Backups job on GitHub runs it.
+    #[test]
+    #[ignore = "changes this machine"]
+    fn real_databases_are_dumped() {
+        assert_eq!(std::env::var("OPSDESK_REAL_TESTS").as_deref(), Ok("yes"), "Only run this on a machine that is thrown away.");
+        let bash = |code: &str| {
+            let output = std::process::Command::new("bash").args(["-c", code]).output().unwrap();
+            (output.status.success(), String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr))
+        };
+        let root = "/var/backups/opsdesk/databases";
+        assert!(bash("mkdir -p /srv/opsdesk-real; rm -f /srv/opsdesk-real/app.db; sqlite3 /srv/opsdesk-real/app.db 'create table orders(id); insert into orders values (7)'").0);
+        let mut failed = Vec::new();
+        for (kind, format, image, settings, ready, fill, look) in [
+            ("postgres", "PostgresCustom", "postgres:17-alpine", "-e POSTGRES_USER=app -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=shop", "pg_isready -h 127.0.0.1 -U app",
+                "psql -U app -d shop -c 'create table orders as select 7 as id'", "docker exec -i real-dump pg_restore -f - < FILE | grep -A1 '^COPY.*orders'"),
+            ("mariadb", "MariaSqlGzip", "mariadb:11", "-e MARIADB_ROOT_PASSWORD=secret -e MARIADB_DATABASE=shop", "mariadb -h 127.0.0.1 -uroot -psecret -e 'select 1'",
+                "mariadb -uroot -psecret shop -e 'create table orders as select 7 as id'", "gzip -dc FILE | grep 'INSERT INTO .orders.'"),
+            ("mariadb", "MariaSqlGzip", "mysql:8.4", "-e MYSQL_ROOT_PASSWORD=secret -e MYSQL_DATABASE=shop", "mysql -h 127.0.0.1 -uroot -psecret -e 'select 1'",
+                "mysql -uroot -psecret shop -e 'create table orders as select 7 as id'", "gzip -dc FILE | grep 'INSERT INTO .orders.'"),
+            ("mongo", "MongoArchive", "mongo:7", "-e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=secret", "mongosh -u root -p secret --quiet --eval 1",
+                "mongosh -u root -p secret --quiet --eval 'db.getSiblingDB(\"shop\").orders.insertOne({ id: 7 })'", "gzip -dc FILE | grep -a orders"),
+            ("redis", "RedisRdb", "redis:7-alpine", "", "redis-cli ping", "redis-cli set orders 7", "grep -a orders FILE"),
+            ("sqlite", "SqliteSnapshot", "", "", "", "", "sqlite3 FILE 'select id from orders' | grep 7"),
+        ] {
+            let quote = shell_quote;
+            if !image.is_empty() {
+                let (started, log) = bash(&format!(
+                    "docker rm -fv real-dump >/dev/null 2>&1; docker run -d --name real-dump {settings} {image} >/dev/null; fine=0; for i in $(seq 1 90); do \
+                     if docker exec real-dump sh -c {} >/dev/null 2>&1; then fine=$((fine+1)); [ $fine -lt 3 ] || break; else fine=0; fi; sleep 1; done; docker exec real-dump sh -c {}",
+                    quote(ready),
+                    quote(fill)
+                ));
+                assert!(started, "{image}: {log}");
+            }
+            let destination = format!("{root}/real-{}.dump", if image.is_empty() { "sqlite".to_owned() } else { image.replace(':', "-") });
+            let script = dump_script(&Dump { kind, container: (!image.is_empty()).then_some("real-dump"), runtime: "docker", database: "",
+                file: "/srv/opsdesk-real/app.db", format, destination: &destination }).unwrap();
+            let _ = bash(&format!("rm -f {destination}"));
+            let (ok, log) = bash(&script);
+            let (found, content) = bash(&look.replace("FILE", &destination));
+            println!("{kind} {image}: {}", if ok && found { "ok" } else { "FAILED" });
+            if !(ok && found) {
+                failed.push(format!("{kind} {image}\n{log}\n{content}"));
+            }
+        }
+        let _ = bash("docker rm -fv real-dump");
+        assert!(failed.is_empty(), "{}", failed.join("\n\n"));
+    }
+
     #[test]
     fn values_are_never_expanded_as_placeholders() {
         assert_eq!(fill("{{A}} {{B}}", &[("A", "{{B}}"), ("B", "x")]), "{{B}} x");

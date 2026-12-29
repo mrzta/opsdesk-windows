@@ -21,7 +21,7 @@ public sealed partial class KubernetesPage
     {
         StoragePanel.Children.Clear();
         StoragePanel.Children.Add(PageKit.Text(
-            "Storage and Helm are read-only inventories. Rollback and etcd snapshot actions always show the exact elevated command before running.",
+            "Nothing changes until you confirm it.",
             11, fg: PageKit.Muted));
 
         RenderPersistentVolumes(pv, StorageClassMap(storageClasses));

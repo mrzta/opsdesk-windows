@@ -138,6 +138,19 @@ public class KubernetesTests
         Assert.Equal("v1.29.1+k3s1", node.KubeletVersion);
         Assert.True(node.CpuPressure);
         Assert.False(node.MemoryPressure);
+        Assert.False(node.Cordoned);
+    }
+
+    [Fact]
+    public void A_cordoned_node_is_recognised()
+    {
+        const string nodes = """
+            {"items":[
+              {"metadata":{"name":"a"},"spec":{"unschedulable":true}},
+              {"metadata":{"name":"b"},"spec":{"unschedulable":false}},
+              {"metadata":{"name":"c"},"spec":{}}]}
+            """;
+        Assert.Equal([true, false, false], K8sParser.ParseNodes(nodes).Select(n => n.Cordoned));
     }
 
     [Fact]
@@ -234,13 +247,14 @@ public class KubernetesTests
     [Fact]
     public void PortForward_ValidatesKindAndPorts()
     {
-        Assert.Throws<ArgumentException>(() => Kubectl.PortForward("deploy", "prod", "web", 8080, 80));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Kubectl.PortForward("pod", "prod", "web-0", 0, 80));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Kubectl.PortForward("svc", "prod", "web", 8080, 99999));
-        string cmd = Kubectl.PortForward("svc", "prod", "web", 8080, 80);
+        Assert.Throws<ArgumentException>(() => Kubectl.PortForward("deploy", "prod", "web", 80));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Kubectl.PortForward("pod", "prod", "web-0", 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Kubectl.PortForward("svc", "prod", "web", 99999));
+        string cmd = Kubectl.PortForward("svc", "prod", "web", 80);
         Assert.Contains("port-forward service/", cmd);
-        Assert.Contains("8080:80", cmd);
-        Assert.Contains("--address 127.0.0.1", cmd);
+        Assert.Contains("--address 127.0.0.1 :80", cmd);
+        Assert.Equal(43211, K8sParser.PortForwardedFrom("Forwarding from 127.0.0.1:43211 -> 80"));
+        Assert.Null(K8sParser.PortForwardedFrom("Handling connection for 43211"));
     }
 
     [Fact]

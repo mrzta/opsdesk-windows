@@ -244,7 +244,7 @@ public static class OnboardingWizard
         {
             panel.Children.Add(PageKit.Text("Prerequisite: add or import at least one SSH host before running this check.", 12, true, PageKit.Warn));
             var navRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            var discoverBtn = new Button { Content = "Open Discover & Import →" };
+            var discoverBtn = new Button { Content = "Open Find servers →" };
             discoverBtn.Click += (_, _) => requestNavigate("discover");
             navRow.Children.Add(discoverBtn);
             navRow.Children.Add(PageKit.LinkButton("Set up Hosts topic →", () => switchTopic("hosts")));

@@ -45,9 +45,9 @@ public static class OnboardingCatalog
     [
         new("hosts", "Hosts", "Add your servers: import from SSH config, scan the LAN, or enter one by hand.", "\uE839", [],
         [
-            new("Find your servers", "Import hosts from ~/.ssh/config and known_hosts, or scan your local network for SSH (port 22/2222) and Proxmox (8006). Nothing is changed on any server.", PageTag: "discover", PageLabel: "Open Discover & Import"),
-            new("Add or review a host", "On Overview use Add a host. Pick an SSH key (My Keys ▾), an SSH agent, a password or a KeePass entry. Use sudo/doas mode if the account is not root. The first connection pins the server's host key.", PageTag: "keepass", PageLabel: "Configure KeePass (optional)"),
-            new("Check it connected", "Each host card should show live CPU, memory and disk. A red card shows the error; edit the host and test again.", PageTag: "dashboard", PageLabel: "Go to Overview")
+            new("Find your servers", "Import hosts from ~/.ssh/config and known_hosts, or scan your local network for SSH (port 22/2222) and Proxmox (8006). Nothing is changed on any server.", PageTag: "discover", PageLabel: "Open Find servers"),
+            new("Add or review a host", "On the Fleet page choose Add Host. Pick an SSH key (My Keys ▾), an SSH agent, a password or a KeePass entry. Use sudo/doas mode if the account is not root. The first connection pins the server's host key.", PageTag: "keepass", PageLabel: "Configure KeePass (optional)"),
+            new("Check it connected", "Each host card should show live CPU, memory and disk. A red card shows the error; edit the host and test again.", PageTag: "dashboard", PageLabel: "Open Fleet")
         ], PrimaryPageTag: "dashboard"),
         new("keepass", "KeePass credentials", "Let OpsDesk read SSH, key-passphrase and sudo passwords from your KeePass database.", "\uE192", [],
         [
@@ -61,17 +61,17 @@ public static class OnboardingCatalog
         ], PrimaryPageTag: "ai"),
         new("terminal", "SSH Terminal & Snippets", "A terminal on your servers with split panes and saved commands. Windows Terminal works too.", "\uE756", [],
         [
-            new("Open an interactive terminal", "Requires at least one saved host. Run htop, btop, tmux or nano inside OpsDesk or click “Windows Terminal” to open it there.", PageTag: "terminal", PageLabel: "Open Terminal"),
+            new("Open an interactive terminal", "Requires at least one saved host. Run htop, btop, tmux or nano inside OpsDesk or choose “Open in Windows Terminal” in the ⋯ menu.", PageTag: "terminal", PageLabel: "Open Terminal"),
             new("Run parameterized snippets", "Save reusable command templates with {{host}}, {{service}} or {{container}} variables. Snippets that change something always ask first.", PageTag: "terminal", PageLabel: "Open Terminal & Snippets")
         ], PrimaryPageTag: "terminal", RequiresTopicIds: ["hosts"]),
         new("tunnels", "SSH Tunnels (-L / -R)", "Persistent port forwarding with auto-reconnect and 1-click browser launch for 127.0.0.1 UIs.", "\uE8CE", ["docker", "proxmox", "nginx", "traefik"],
         [
-            new("Forward private web UIs safely", "Requires a saved SSH host. Pair with Security advice that binds container ports to 127.0.0.1, then open them on demand with Quick Tunnel & Open.", PageTag: "tunnels", PageLabel: "Open Tunnels")
+            new("Forward private web UIs safely", "Requires a saved SSH host. Pair with Security advice that binds container ports to 127.0.0.1, then open them when you need them with “Open in browser…”.", PageTag: "tunnels", PageLabel: "Open Tunnels")
         ], PrimaryPageTag: "tunnels", RequiresTopicIds: ["hosts"]),
         new("docker", "Docker", "Containers, compose projects, images, volumes and update checks.", "\uE7B8", ["docker"],
         [
             new("Check Docker on a host", "Runs a read-only version check. If it says permission denied, add the SSH user to the docker group or set sudo mode on the host.", Form: "check:docker"),
-            new("Open the Docker page", "See disk usage, live CPU/memory, image update detection and compose projects. Prune actions always show the exact script and ask first.", PageTag: "docker", PageLabel: "Open Docker")
+            new("Open the Containers page", "See disk usage, live CPU/memory, image update detection and compose projects. Cleaning up always asks first.", PageTag: "docker", PageLabel: "Open Containers")
         ], PrimaryPageTag: "docker", RequiresTopicIds: ["hosts"]),
         new("proxmox", "Proxmox", "Virtual machines, containers and recent tasks of a Proxmox server.", "\uE7F4", ["proxmox"],
         [
@@ -80,8 +80,8 @@ public static class OnboardingCatalog
         ], PrimaryPageTag: "proxmox", RequiresTopicIds: ["hosts"]),
         new("backups", "Backups (restic)", "See existing restic/borg timers and create a new scheduled restic backup.", "\uE8F1", ["restic", "borg", "kopia"],
         [
-            new("Check backup tooling", "Looks for restic on the host. The New backup dialog can install it.", Form: "check:backups"),
-            new("Review or create a backup", "Existing timers, run-now, logs and snapshots appear on the Backups page. New backup installs a script and a systemd timer under /etc/opsdesk-backup/ only after you review and confirm the script.", PageTag: "backups", PageLabel: "Open Backups"),
+            new("Check backup tooling", "Looks for restic on the host. The first backup set can install it.", Form: "check:backups"),
+            new("Review or create a backup", "Existing timers, run-now, logs and snapshots appear on the Backups page. “New backup set…” installs a script and a timer on the server, after you confirm it.", PageTag: "backups", PageLabel: "Open Backups"),
             new("Alert on stale backups", "A timer that has failed or has not run in 36 hours is flagged on the page. Set up a notification channel on the Alerts page.", PageTag: "alerts", PageLabel: "Open Alerts")
         ], PrimaryPageTag: "backups", RequiresTopicIds: ["hosts"]),
         new("databases", "Databases & caches", "Read-only health for PostgreSQL, MariaDB/MySQL, SQLite, Redis/Valkey and MongoDB.", "\uE968", ["postgres", "mariadb", "mysql", "redis", "valkey", "mongo", "sqlite"],
@@ -98,7 +98,7 @@ public static class OnboardingCatalog
         ], PrimaryPageTag: "certs"),
         new("monitors", "Monitors", "Uptime checks for sites and ports with history and alerts.", "\uE9D9", [],
         [
-            new("Add your first monitor", "An HTTP check is the quickest start. More kinds (keyword, TCP, ping, certificate) are on the Monitors page.", Form: "monitor"),
+            new("Add your first monitor", "An HTTP check is the quickest start. More kinds (keyword, TCP, ping) are on the Monitors page.", Form: "monitor"),
             new("Review results", "Uptime, latency and the beat strip appear on the Monitors page. History is kept as long as your retention setting allows.", PageTag: "monitors", PageLabel: "Open Monitors")
         ], PrimaryPageTag: "monitors"),
         new("security", "Security scan", "Read-only audit of SSH, firewall, updates, fail2ban and exposed ports.", "\uE83D", ["ufw", "fail2ban"],

@@ -638,6 +638,7 @@ public sealed partial class FileTransferPage : Page
                 XamlRoot = XamlRoot
             };
 
+            PageKit.Require(dlg, nameBox);
             if (await DialogGate.ShowAsync(dlg) != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text))
                 return;
 
@@ -906,9 +907,10 @@ public sealed partial class FileTransferPage : Page
             XamlRoot = XamlRoot
         };
 
-        linksRow.Children.Add(PageKit.LinkButton("Saved SSH hosts (Overview) →", () => { postCloseNavigateTag = "dashboard"; dlg.Hide(); }));
+        linksRow.Children.Add(PageKit.LinkButton("Saved SSH hosts (Fleet) →", () => { postCloseNavigateTag = "dashboard"; dlg.Hide(); }));
         linksRow.Children.Add(PageKit.LinkButton("Configure KeePass →", () => { postCloseNavigateTag = "keepass"; dlg.Hide(); }));
 
+        PageKit.Require(dlg, hostBox, testBtn);
         ContentDialogResult res = await DialogGate.ShowAsync(dlg);
         if (postCloseNavigateTag is { } navTag)
         {

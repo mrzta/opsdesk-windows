@@ -24,17 +24,21 @@ No OpsDesk account, no analytics, no telemetry, no ads. Data stays on your PC un
 
 **Keywords:** ssh, linux, docker, kubernetes, devops, sysadmin, server, monitoring, backup, restic, proxmox, homelab
 
-**What's new (2.2.14):**
+**What's new (2.2.15):**
+- Backups are now tested with real restic, borg, Docker and databases. Open Backups and choose Update now for the sets it names
+- A database that was down no longer leaves an empty backup, Redis backups work, and a run after a power cut works again
+- Replace live data also works when the folder, volume or database is gone
+- Monitors: showing the details of another monitor could close the app
+- Kubernetes port-forward opens your service, and the page says when the cluster cannot be reached
+- When a button fails, a line above the page says why
 - Files, Databases and S3 Storage never show the list of another server while a new one is being read
 - Databases: one list with the health first, and databases you add are kept
-- Files: the server and this PC side by side
-- Simpler pages with plainer words
-- Backups: scripts from earlier versions could delete backups. Open Backups and choose Update now for the sets it names
+- Files: the server and this PC side by side; simpler pages
+- Backups: the clean-up could delete good backups
 - Restores, database dumps and interrupted backups are more reliable
 - The terminal uses the whole page, scrolls back and finds text
 - A command is never sent twice when the connection drops
 - Questions before a change are one short sentence; the script is one click away
-- Actions that change nothing, like previewing a backup, start right away
 - Backups and security have clearer pages
 - The Email page is gone
 - Pages now say when a server could not be read, instead of showing a zero

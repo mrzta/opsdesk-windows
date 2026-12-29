@@ -56,7 +56,10 @@ ScrollViewer > StackPanel (`Padding 24,16,24,24`, `Spacing 16`, `MaxWidth 1100`)
 
 ## Gotchas
 - A page that reads per server or per storage counts its readings (`_gen`): only the newest one may change the page, and rows of the previous server are cleared at once. Otherwise an action on an old row runs on the new server.
+- `backups/real_tests.rs` runs the installed scripts with the real tools. It changes the machine, so it is `#[ignore]`d and only the `backups` jobs in `build.yml` run it. Change a backup or restore script only together with a test there: the stand-ins in `script_tests.rs` know only what we think the tools do.
 - Backup scripts stay on servers after an app update. When a change must reach them, raise `REVISION` in `rust/opsdesk-core/src/backups/sets.rs`; the app then asks the user to update those sets.
+- A view that builds itself again makes its elements new. One kept in a field and added to a new container still has its old parent until the garbage collector runs, and the app ends with 0x800F1000.
+- Debug builds open no browser when `OPSDESK_NO_BROWSER=1` is set, for tests that press every button.
 - Missing `using` shows as misleading `WMC9999/WMC1509`; fix the CS0246 first.
 - Core JSON persistence uses source-generated contexts; a new persisted type needs a `JsonSerializerContext`.
 - `CommandExecutionResult`: `StdOut`, `StdErr`, `ExitCode`, `Success`, `DurationMs`, `CombinedOutput`.
@@ -76,7 +79,7 @@ ScrollViewer > StackPanel (`Padding 24,16,24,24`, `Spacing 16`, `MaxWidth 1100`)
 - Open-source cleanup and self-discovery are done; keep new code free of owner data.
 
 ## Not verified yet
-On a real server (ask the owner first): backup scripts, restores, Kubernetes, security actions and safe config save. Also KeePass flows against a real database, SSH drop handling and the tray balloon.
+On a real server (ask the owner first): Kubernetes, security actions and safe config save. Backup scripts, restores and database dumps run with the real tools on GitHub. Also KeePass flows against a real database, SSH drop handling and the tray balloon.
 
 ## Pre-commit hooks
 - Run `scripts\Install-Hooks.ps1` once per clone (sets `core.hooksPath=.githooks`, seeds `.git/info/opsdesk-private-terms`).

@@ -134,7 +134,7 @@ public sealed partial class SetupPage : Page
         if (App.ViewModel.AllHosts.Count == 0)
         {
             DetectStatus.Text = "No SSH hosts configured yet.";
-            DetectActionPanel.Children.Add(PageKit.LinkButton("Discover & Import →", () => App.MainWindowInstance?.NavigateTo("discover")));
+            DetectActionPanel.Children.Add(PageKit.LinkButton("Find servers →", () => App.MainWindowInstance?.NavigateTo("discover")));
             DetectActionPanel.Children.Add(PageKit.LinkButton("Set up Hosts topic →", () => UiSafe.Fire(OpenTopicAsync("hosts"), "SetupOpenHosts")));
             return;
         }

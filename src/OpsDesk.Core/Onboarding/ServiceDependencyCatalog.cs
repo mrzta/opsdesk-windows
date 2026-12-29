@@ -28,7 +28,7 @@ public static class ServiceDependencyGraph
         Title: "At least one SSH host is required",
         Reason: "Connect a Linux server before running commands, tunnels, audits, or terminals.",
         TargetPageTag: "discover",
-        ActionLabel: "Discover & Import →",
+        ActionLabel: "Find servers →",
         TargetTopicId: "hosts",
         Optional: false);
 

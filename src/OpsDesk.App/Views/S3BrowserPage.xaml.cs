@@ -605,6 +605,7 @@ public sealed partial class S3BrowserPage : Page
                 XamlRoot = XamlRoot
             };
 
+            PageKit.Require(dlg, nameBox);
             if (await DialogGate.ShowAsync(dlg) != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text))
                 return;
 
@@ -715,6 +716,7 @@ public sealed partial class S3BrowserPage : Page
             XamlRoot = XamlRoot
         };
 
+        PageKit.Require(dlg, accessKeyBox, testBtn);
         if (await DialogGate.ShowAsync(dlg) != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(accessKeyBox.Text))
             return;
 

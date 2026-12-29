@@ -51,6 +51,15 @@ public static class SafeLauncher
             return false;
         }
 
+#if DEBUG
+        // For a test that presses every button.
+        if (Environment.GetEnvironmentVariable("OPSDESK_NO_BROWSER") == "1")
+        {
+            AppLog.Info("Launcher", LogEvents.ActionOk, $"Not opened, this is a test: {SafeOrigin(uri)}");
+            error = null;
+            return true;
+        }
+#endif
         try
         {
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });

@@ -1,3 +1,23 @@
+### What's new (v2.2.15)
+
+- **Backups, please update your sets:** OpsDesk's backup scripts are now tested with real restic, borg, Docker and databases before every release, and that brought up faults. *Update now* on *Backups* replaces the scripts on your servers. Snapshots and passwords stay.
+- **A database that was down** no longer leaves an empty backup as the newest one. Those pushed out good backups after some days. Restores skip the empty ones that are already there.
+- **Redis** backups work. They always failed.
+- **Ubuntu 22.04:** backups with its older restic work.
+- **After a power cut** during a backup, the next run works again by itself.
+- **Replace live data** also works when the folder, volume or database is gone, on a new server too, and on older restic versions for folders with links.
+- **Test restore** works for MariaDB, and for a newer PostgreSQL on the server itself.
+- **Nothing is skipped in silence:** a folder that is only a link, or a network volume that is not mounted, now gives a clear message instead of an empty backup.
+- **New S3 buckets:** installing a set no longer waits 15 minutes.
+- **Changed server key:** in rare cases OpsDesk refused a server without asking again until it was restarted.
+- **Monitors:** showing the details of another monitor could close OpsDesk. A server without curl and wget no longer turns a healthy site into "Degraded", and the columns stay in line when you resize the window.
+- **Kubernetes port-forward** opens your service. It led to a different port of the server, and a closed one blocked the next try.
+- **Kubernetes** says when the cluster cannot be reached, and marks nodes that take no new pods and services without a ready pod.
+- **When a button fails,** a line above the page says why. Before, it was only in the log.
+- **Settings:** *Refresh every* is still set after a restart.
+- **No early good news:** *Backups* calls nothing protected until every server has answered. A switched-off Proxmox node says *Offline*, and a server without Docker is no longer called unreadable.
+- **Clearer hints:** messages and the setup guide name pages and buttons as they are called now, and a window with an empty required field stays open.
+
 ### What's new (v2.2.14)
 
 - **Never on the wrong server:** *Files*, *Databases* and *S3 Storage* clear their list as soon as you pick another server or storage. Before, the old list stayed until the new one had answered, so *Delete* or *Dump* on an old row could go to the wrong place.

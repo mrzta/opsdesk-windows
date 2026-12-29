@@ -10,8 +10,8 @@ use crate::shell_quote;
 use crate::text::{base64, has_control, lower};
 
 /// Raise this when scripts that are already on servers have to be replaced. 2: clean-up per source, no cut-off dumps, and
-/// containers by name.
-pub const REVISION: i64 = 2;
+/// containers by name. 3: no empty snapshots of a database that is down, Redis, runs after a crash, and old restic versions.
+pub const REVISION: i64 = 3;
 
 const ROOT: &str = "/etc/opsdesk/backup";
 pub const STATE: &str = "/var/lib/opsdesk-backup";
@@ -190,10 +190,10 @@ const MONGO_DUMP: &str = "if [ -n \"${MONGO_INITDB_ROOT_USERNAME:-}\" ]; then \
     umask 077; cfg=$(mktemp); printf 'password: %s\\n' \"$MONGO_INITDB_ROOT_PASSWORD\" > \"$cfg\"; trap 'rm -f \"$cfg\"' EXIT; \
     mongodump --archive --gzip --username \"$MONGO_INITDB_ROOT_USERNAME\" --config \"$cfg\" --authenticationDatabase admin; \
     else mongodump --archive --gzip; fi";
-const REDIS_DUMP: &str = "redis-cli BGSAVE >/dev/null || exit 1; i=0; \
-    while redis-cli INFO persistence 2>/dev/null | tr -d \"\\r\" | grep -q \"^rdb_bgsave_in_progress:1\"; do \
-    i=$((i+1)); [ \"$i\" -lt 300 ] || { echo 'Redis BGSAVE timed out' >&2; exit 1; }; sleep 1; done; \
-    redis-cli --rdb /dev/stdout";
+/// Through a file, because redis-cli reports a failure when it writes the dump to a pipe.
+const REDIS_DUMP: &str = "umask 077; cli=$(command -v redis-cli || command -v valkey-cli); copy=$(mktemp); \
+    [ -z \"${REDIS_PASSWORD:-}\" ] || export REDISCLI_AUTH=\"$REDIS_PASSWORD\"; \
+    \"$cli\" --rdb \"$copy\" >&2 && [ -s \"$copy\" ] && cat \"$copy\"; rc=$?; rm -f \"$copy\"; exit $rc";
 
 /// The streams of one source, in snapshot order.
 pub fn dumps(source: &Value, set: &Value) -> Vec<Dump> {
@@ -329,14 +329,13 @@ fn load(set: &Value, repo: &Value) -> String {
 }
 
 /// Keeps a dump only when all of it arrived: a cut-off dump must never be the newest snapshot. The text it gets ends
-/// with the exit codes of the dump and of the backup tool.
+/// with the exit codes of the dump and of the backup tool. restic also saves a snapshot, without the file, when it reports
+/// that it got nothing.
 const KEEP_RESTIC: &str = r#"keep_stream(){
   local codes=${1##*$'\n'} id; printf '%s' "${1%"$codes"}"
-  [ "${codes#* }" = 0 ] || return 1
-  [ "${codes% *}" != 0 ] || return 0
-  echo 'The dump stopped early, so its snapshot is removed.' >&2
+  [ "$codes" != '0 0' ] || return 0
   id=$(printf '%s' "$1" | sed -n 's/^snapshot \([0-9a-f]*\) saved.*/\1/p')
-  [ -z "$id" ] || restic forget "$id" >&2
+  [ -z "$id" ] || { echo 'The dump is not complete, so its snapshot is removed.' >&2; restic forget "$id" >&2; }
   return 1
 }
 "#;
@@ -350,6 +349,9 @@ const KEEP_BORG: &str = r#"keep_stream(){
   return 1
 }
 "#;
+
+/// Removes what a crash left behind. A lock of a restic that still runs stays.
+pub const UNLOCK: &str = "restic unlock >/dev/null 2>&1 || true";
 
 fn hooks(set: &Value, when: &str, on_failure: &str) -> String {
     let hooks = items(set, "hooks").iter().filter(|hook| text_of(hook, "when") == when);
@@ -400,9 +402,10 @@ trap '[ -n "$FINISHED" ] || RESULT=failed; release; after; save_status' EXIT
     for (index, repo) in repositories.iter().enumerate() {
         let repository = repository_name(repo);
         script += &format!(
-            "run_repo_{}(){{\n  {}\n  local repo_ok=1 checked=\n",
+            "run_repo_{}(){{\n  {}\n  local repo_ok=1 checked=\n{}",
             index + 1,
-            load(set, repo)
+            load(set, repo),
+            if is_restic(repo) { format!("  {UNLOCK}\n") } else { String::new() }
         );
         for source in enabled(set) {
             script += &format!("  echo {}\n", shell_quote(&format!("== {} → {repository} ==", source_name(source))));
@@ -433,7 +436,7 @@ fn excludes(source: &Value) -> String {
 fn source_lines(set: &Value, source: &Value, repo: &Value) -> String {
     let restic = is_restic(repo);
     let labels = format!(
-        "--tag {} --tag {} --host {} --compression auto",
+        "--tag {} --tag {} --host {}",
         tag(set),
         shell_quote(&format!("src-{}", lower(text_of(source, "kind")))),
         shell_quote(text_of(set, "hostName"))
@@ -469,7 +472,13 @@ fn source_lines(set: &Value, source: &Value, repo: &Value) -> String {
         }
     };
     if text_of(source, "kind") != "Volume" {
-        return save(&shell_quote(text_of(source, "path")));
+        let path = shell_quote(text_of(source, "path"));
+        // restic and borg would save the link itself and nothing that is behind it.
+        return format!(
+            "  if [ -L {path} ]; then\n    echo {path}\" is only a link to $(readlink -f {path}), so nothing was saved. Choose that folder in the backup set instead.\" >&2; repo_ok=0\n  \
+             else\n{}  fi\n",
+            save(&path)
+        );
     }
 
     let (volume, container) = (text_of(source, "volume"), text_of(source, "container"));
@@ -483,11 +492,20 @@ fn source_lines(set: &Value, source: &Value, repo: &Value) -> String {
     let (hold, release) = pause.map_or((String::new(), ""), |(hold, release)| {
         (format!("  docker {hold} {container} >/dev/null 2>&1 && HELD=(docker {release} {container})\n"), "  release\n")
     });
+    // Docker only mounts a network drive or another folder while a container uses it. Otherwise the volume looks empty.
+    let device = volume_device(volume);
+    let unmounted = "is only there while its container runs, so nothing was saved. Do not let the backup stop the container.";
     format!(
-        "  if OPSDESK_PATH=$({}); then\n{hold}{}{release}  else\n    echo 'Volume not found: {volume}' >&2; repo_ok=0\n  fi\n",
+        "  if OPSDESK_PATH=$({}); then\n{hold}  if [ -n \"$({device})\" ] && ! mountpoint -q \"$OPSDESK_PATH\"; then\n    \
+         echo 'Volume {volume} {unmounted}' >&2; repo_ok=0\n  else\n{}  fi\n{release}  else\n    echo 'Volume not found: {volume}' >&2; repo_ok=0\n  fi\n",
         volume_path(volume),
         save("\"$OPSDESK_PATH\"")
     )
+}
+
+/// Prints the drive or folder that Docker mounts as this volume, if it is one.
+pub fn volume_device(volume: &str) -> String {
+    format!("docker volume inspect --format '{{{{with .Options}}}}{{{{.device}}}}{{{{end}}}}' {}", shell_quote(volume))
 }
 
 /// Prints where a volume is on the host.
@@ -563,7 +581,9 @@ pub fn env_file(set: &Value, repo: &Value, credentials: &Value) -> String {
     if !is_restic(repo) {
         let command = format!("cat {}", shell_quote(&password));
         return env_lines(&[("BORG_REPO", text_of(repo, "location").trim()), ("BORG_PASSCOMMAND", &command)])
-            + "BORG_RELOCATED_REPO_ACCESS_IS_OK=no\nBORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=no\n";
+            + "BORG_RELOCATED_REPO_ACCESS_IS_OK=no\nBORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=no\n"
+            // Without this borg tells its own machine by a network address, which can change. Then it leaves the lock of a crash.
+            + "BORG_HOST_ID=\"$(uname -n)-$(cat /etc/machine-id 2>/dev/null || true)\"\n";
     }
     let (url, region) = (repository_url(repo), text_of(repo, "region"));
     let mut values = vec![("RESTIC_REPOSITORY", url.as_str()), ("RESTIC_PASSWORD_FILE", &password)];
@@ -648,6 +668,15 @@ fn write(path: &str, content: &str, mode: &str) -> String {
     format!("install -m {mode} /dev/null {path} && printf '%s' '{}' | base64 -d > {path}\n", base64(content.as_bytes()))
 }
 
+/// Makes a restic repository, or opens the one that is there. In this order, because restic tries to open a bucket that
+/// does not exist yet for 15 minutes. It never writes over a repository.
+pub fn open_or_create(known: &str) -> String {
+    format!(
+        "made=$(timeout 180 restic init 2>&1) && printf '%s\\n' \"$made\" || {{ timeout 120 restic cat config >/dev/null 2>&1 && {known}; }} || \
+         {{ printf '%s\\n' \"$made\" >&2; echo 'The repository does not open: check its address, keys and password.' >&2; exit 1; }}"
+    )
+}
+
 /// Installs the set. Secrets go into root-only files. With `preserve`, a repository without new credentials keeps the ones it
 /// has. Nothing changes when a repository does not open: the old password may be the only copy there is.
 pub fn install_script(args: &Value) -> Result<String> {
@@ -697,16 +726,9 @@ pub fn install_script(args: &Value) -> Result<String> {
         }
     }
     for repo in items(set, "repositories") {
-        let (probe, create) = if is_restic(repo) {
-            ("restic cat config", "restic init")
-        } else {
-            ("borg list", "borg init --encryption=repokey-blake2")
-        };
-        script += &format!(
-            "( {}{probe} >/dev/null 2>&1 && echo 'Repository {} already initialised.' || {create} )\n",
-            environment(set, repo),
-            echo(&repository_name(repo))
-        );
+        let known = format!("echo 'Repository {} already initialised.'", echo(&repository_name(repo)));
+        let open = if is_restic(repo) { open_or_create(&known) } else { format!("borg list >/dev/null 2>&1 && {known} || borg init --encryption=repokey-blake2") };
+        script += &format!("( {}{open} )\n", environment(set, repo));
     }
     let unit = unit_name(set);
     script += &write(&script_path(set), &backup_script(set)?, "700");
@@ -728,6 +750,10 @@ pub fn install_script(args: &Value) -> Result<String> {
 /// Shows what would be included, without writing a snapshot.
 pub fn dry_run_script(set: &Value) -> String {
     let mut script = format!("set -eo pipefail\n{PODMAN}\n");
+    if is_restic(set) {
+        let old = "echo 'The restic on this server is older than 0.13 and cannot show a preview. Backups do work.'; exit 0";
+        script += &format!("restic backup --help 2>&1 | grep -e --dry-run >/dev/null || {{ {old}; }}\n");
+    }
     let archive = shell_quote(&format!("{}-dryrun", text_of(set, "name")));
     for repo in items(set, "repositories") {
         script += &format!("{}; export HOME=/root\n", load(set, repo));

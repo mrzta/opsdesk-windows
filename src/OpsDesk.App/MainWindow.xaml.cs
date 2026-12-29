@@ -211,6 +211,14 @@ public sealed partial class MainWindow : Window
 
     private void OnUpdateBarClosed(InfoBar sender, object args) => App.Updates.Dismiss();
 
+    /// <summary>Says above the page that something the user pressed failed; gone with the next page.</summary>
+    public void ShowProblem(string why) => DispatcherQueue.TryEnqueue(() =>
+    {
+        // The first line is for people; what .NET adds below it is for programmers.
+        ProblemBar.Message = why.Split('\n')[0].Trim();
+        ProblemBar.IsOpen = true;
+    });
+
     private void OnUpdateBarClick(object sender, RoutedEventArgs e)
     {
         if (App.Updates.News is not { } news) return;
@@ -359,6 +367,7 @@ public sealed partial class MainWindow : Window
 
         _currentTag = tag;
         _currentParam = parameter;
+        ProblemBar.IsOpen = false;
         SyncNavSelection(tag);
 
         if (ContentFrame.CurrentSourcePageType != target || pageParameter is not null)
@@ -420,7 +429,7 @@ public sealed partial class MainWindow : Window
         ("terminal", "Terminal", "\uE756"), ("tunnels", "Tunnels", "\uE8CE"),
         ("s3", "S3 Storage", "\uE753"), ("monitors", "Monitors", "\uE7B3"), ("fleet", "Run on hosts", "\uE950"),
         ("security", "Security", "\uEA18"), ("proxmox", "Proxmox", "\uE7F4"), ("backups", "Backups", "\uE8F1"), ("databases", "Databases", "\uEE94"), ("containers", "Containers", "\uF158"), ("k8s", "Kubernetes", "\uE9D2"),
-        ("certs", "Certificates & DNS", "\uE774"), ("alerts", "Alerts", "\uEA8F"), ("activity", "Activity", "\uE81C"), ("discover", "Discover & Import", "\uE721"), ("keepass", "KeePass", "\uE192"), ("setup", "Setup guide", "\uEB44")
+        ("certs", "Certificates & DNS", "\uE774"), ("alerts", "Alerts", "\uEA8F"), ("activity", "Activity", "\uE81C"), ("discover", "Find servers", "\uE721"), ("keepass", "KeePass", "\uE192"), ("setup", "Setup guide", "\uEB44")
     ];
 
             public async Task ShowOnboardingAsync(string topicId)

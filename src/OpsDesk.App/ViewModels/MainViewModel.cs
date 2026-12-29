@@ -128,6 +128,7 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task InitializeAsync(DispatcherQueue dispatcher)
     {
         if (_initialized) return;
+        PollIntervalSeconds = App.UiSettings.Settings.RefreshSeconds;
         _initialized = true;
         _dispatcher = dispatcher;
         App.SecurityPosture.Changed += () => RunOnUi(RaiseSecurityTile);

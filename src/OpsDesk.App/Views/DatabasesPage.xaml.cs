@@ -266,7 +266,7 @@ public sealed partial class DatabasesPage : Page
         if (!string.IsNullOrWhiteSpace(result.Version))
             body.Children.Add(PageKit.Text($"Version {result.Version}" + (result.Uptime is { } up ? $" · uptime {Duration(up)}" : ""), 11, fg: PageKit.Muted));
         if (!string.IsNullOrWhiteSpace(result.Error))
-            body.Children.Add(PageKit.Text(result.Error, 11, fg: result.Status == DatabaseProbeStatus.Healthy ? PageKit.Muted : PageKit.Warn));
+            body.Children.Add(PageKit.Text(result.Status == DatabaseProbeStatus.Unsupported ? Unsupported(result) : result.Error, 11, fg: result.Status == DatabaseProbeStatus.Healthy ? PageKit.Muted : PageKit.Warn));
 
         ConnectionMetrics c = result.Connections;
         if (c.Connected.HasValue || c.Maximum.HasValue || c.Active.HasValue)

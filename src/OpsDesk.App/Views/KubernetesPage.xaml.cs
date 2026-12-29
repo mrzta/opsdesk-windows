@@ -238,6 +238,14 @@ public sealed partial class KubernetesPage : Page
                 Results.ShowProblem(host.Name, answers[0].StdErr, () => RefreshAsync(force: true));
                 return;
             }
+            // Without this an unreachable cluster would look like one without any warnings.
+            // The other tabs say per part what could not be read, because a user may see some kinds and not others.
+            CommandExecutionResult main = await (tab switch { 0 => nodes!, 1 => pods!, 2 => netCore!, 3 => persistentVolumeClaims!, _ => configMaps! });
+            if (tab <= 1 ? !main.Success : answers.All(answer => !answer.Success || answer.CombinedOutput.Contains("not installed", StringComparison.Ordinal)))
+            {
+                Results.ShowProblem(host.Name, WhyNoCluster(main.CombinedOutput), () => RefreshAsync(force: true));
+                return;
+            }
             Results.ShowResults();
             if (tab == 0)
             {
@@ -280,6 +288,13 @@ public sealed partial class KubernetesPage : Page
         }
     }
 
+    private static string WhyNoCluster(string output)
+    {
+        if (output.Contains("no kubectl found", StringComparison.Ordinal)) return "There is no Kubernetes on this server: kubectl, k3s and microk8s are not installed.";
+        string first = output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => line.Length > 0) ?? "";
+        return "Its Kubernetes cluster did not answer" + (first.Length > 0 ? ": " + first[..Math.Min(300, first.Length)] : ".");
+    }
+
     private void RenderCluster(CommandExecutionResult version, CommandExecutionResult top)
     {
         ClusterPanel.Children.Clear();
@@ -305,26 +320,26 @@ public sealed partial class KubernetesPage : Page
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            title.Children.Add(PageKit.Text(n.Ready ? "●" : "○", 12, fg: n.Ready ? PageKit.Good : PageKit.Bad));
+            title.Children.Add(PageKit.Text(n.Ready ? "●" : "○", 12, fg: !n.Ready ? PageKit.Bad : n.Cordoned ? PageKit.Warn : PageKit.Good));
             TextBlock name = PageKit.Text(n.Name, 12, true, wrap: false);
             name.TextTrimming = TextTrimming.CharacterEllipsis;
             title.Children.Add(name);
+            if (!n.Ready) title.Children.Add(PageKit.Text("Not ready", 12, true, PageKit.Bad, wrap: false));
+            if (n.Cordoned) title.Children.Add(PageKit.Text("Cordoned: gets no new pods", 12, true, PageKit.Warn, wrap: false));
             string detail = n.Roles.Length > 0 ? n.Roles : "worker";
             detail += $" · {n.KubeletVersion}";
-            if (n.CpuPressure) detail += " · CPU PRESSURE";
-            if (n.MemoryPressure) detail += " · MEMORY PRESSURE";
+            if (n.CpuPressure) detail += " · too many processes";
+            if (n.MemoryPressure) detail += " · low on memory";
             title.Children.Add(PageKit.Text(detail, 11, fg: (n.CpuPressure || n.MemoryPressure) ? PageKit.Warn : PageKit.Muted, wrap: true));
             grid.Children.Add(title);
             var uncordon = new Button { Content = "Uncordon", Padding = new Thickness(6, 2, 6, 2), FontSize = 11 };
             uncordon.Click += (_, _) => UiSafe.Fire(UncordonAsync(host, n), "K8sUncordon");
-            Grid.SetColumn(uncordon, 1);
-            grid.Children.Add(uncordon);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             var cordon = new Button { Content = "Cordon", Padding = new Thickness(6, 2, 6, 2), FontSize = 11 };
             cordon.Click += (_, _) => UiSafe.Fire(CordonAsync(host, n), "K8sCordon");
             var drain = new Button { Content = "Drain", Padding = new Thickness(6, 2, 6, 2), FontSize = 11 };
             drain.Click += (_, _) => UiSafe.Fire(DrainAsync(host, n), "K8sDrain");
-            actions.Children.Add(cordon);
+            actions.Children.Add(n.Cordoned ? uncordon : cordon);
             actions.Children.Add(drain);
             Grid.SetColumn(actions, 2);
             grid.Children.Add(actions);
@@ -391,10 +406,12 @@ public sealed partial class KubernetesPage : Page
             var row = new StackPanel { Spacing = 2 };
             var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             head.Children.Add(PageKit.Text("▲", 11, fg: PageKit.Warn));
-            TextBlock title = PageKit.Text($"{e.Kind}/{e.Name}: {e.Reason}", 12, true, wrap: false);
+            TextBlock title = PageKit.Text($"{e.Kind} {(e.Namespace.Length > 0 ? e.Namespace + "/" : "")}{e.Name}: {e.Reason}", 12, true, wrap: false);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             head.Children.Add(title);
-            head.Children.Add(PageKit.Text($"×{e.Count}", 11, fg: PageKit.Muted));
+            string often = e.Count > 1 ? $"{e.Count} times" : "";
+            string last = e.LastSeen is { } seen ? "last " + PageKit.Duration((long)(DateTimeOffset.UtcNow - seen).TotalSeconds) + " ago" : "";
+            head.Children.Add(PageKit.Text(string.Join(" · ", new[] { often, last }.Where(part => part.Length > 0)), 11, fg: PageKit.Muted, wrap: false));
             row.Children.Add(head);
             if (e.Message.Length > 0) row.Children.Add(PageKit.Text(e.Message, 11, fg: PageKit.Muted, wrap: true));
             EventsPanel.Children.Add(row);
@@ -598,7 +615,7 @@ public sealed partial class KubernetesPage : Page
     }
 
     private static TextBlock PagePanelText() =>
-        PageKit.Text("Bridges 127.0.0.1:local ← SSH → server 127.0.0.1:remote, opens the browser, and streams the remote kubectl port-forward in a log window. Closing the log window stops the remote end; the SSH tunnel keeps running under Tunnels.", 11, fg: PageKit.Muted, wrap: true);
+        PageKit.Text("Opens the service or pod in your browser over SSH. It works as long as the window stays open.", 11, fg: PageKit.Muted, wrap: true);
 
     private (string kind, string ns, string name) WorkloadTarget()
     {
@@ -672,44 +689,69 @@ public sealed partial class KubernetesPage : Page
     {
         if (Host is not { } host) return;
         string kind = (_pfKindCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "service";
-        string name = _pfNameBox.Text.Trim();
-        int local = (int)Math.Clamp(_pfLocalBox.Value, 1, 65535);
-        int remote = (int)Math.Clamp(_pfRemoteBox.Value, 1, 65535);
-        string ns;
-        try
-        {
-            ns = Kubectl.ValidateNamespace(SelectedNamespace());
-            if (ns == "all") throw new ArgumentException("Pick a single namespace for port forwarding (not 'all').");
-        }
+        string ns = SelectedNamespace();
+        if (ns == "all") { ShowStatus("Pick a single namespace for port forwarding (not 'all').", InfoBarSeverity.Warning); return; }
+        await ForwardAsync(host, kind, ns, _pfNameBox.Text.Trim(), PortOf(_pfLocalBox, 0), PortOf(_pfRemoteBox, 80));
+    }
+
+    /// <summary>An emptied number box has no value.</summary>
+    private static int PortOf(NumberBox box, int otherwise) => double.IsNaN(box.Value) ? otherwise : (int)Math.Clamp(box.Value, 1, 65535);
+
+    /// <summary>
+    /// kubectl listens on a free port of the server. Once it says which one, a tunnel from this PC leads there and the browser opens.
+    /// Both end when the window closes. Local port 0 takes a free one.
+    /// </summary>
+    private async Task ForwardAsync(HostCardViewModel host, string kind, string ns, string name, int localPort, int remotePort)
+    {
+        string command;
+        try { command = Kubectl.PortForward(kind, ns, name, remotePort); }
         catch (Exception ex) { ShowStatus(PageKit.Why(ex), InfoBarSeverity.Warning); return; }
-        string rawCmd;
-        try { rawCmd = Kubectl.PortForward(kind, ns, name, local, remote); }
-        catch (Exception ex) { ShowStatus(PageKit.Why(ex), InfoBarSeverity.Warning); return; }
+
         var tunnel = new TunnelConfig
         {
-            Name = $"k8s-{name}-{local}",
+            Name = $"Kubernetes {ns}/{name}",
             HostId = host.Id,
             Direction = TunnelDirection.Local,
             BindAddress = "127.0.0.1",
-            LocalPort = local,
+            LocalPort = localPort,
             RemoteHost = "127.0.0.1",
-            RemotePort = remote,
-            AutoReconnect = true,
-            LaunchUrlScheme = "http",
+            AutoReconnect = false,
+            LaunchUrlScheme = remotePort is 443 or 8443 ? "https" : "http",
             LaunchPath = "/"
         };
-        TunnelRuntimeState state;
-        try { state = await App.Tunnels.StartAsync(tunnel, host.Config); }
-        catch (Exception ex) { ShowStatus("Tunnel failed: " + PageKit.Why(ex), InfoBarSeverity.Error); return; }
-        if (state.Status != TunnelStatus.Active || state.BoundPort <= 0)
+        bool closed = false;
+        Task opening = Task.CompletedTask;
+        StreamViewerDialog window = null!;
+        window = new StreamViewerDialog($"Port-forward — {name}, port {remotePort}", host, command, isJob: false, line =>
         {
-            ShowStatus("Tunnel failed: " + (state.LastError ?? "unknown error"), InfoBarSeverity.Error);
-            return;
+            if (tunnel.RemotePort != 0 || K8sParser.PortForwardedFrom(line) is not { } port) return;
+            tunnel.RemotePort = port;
+            opening = OpenAsync();
+        })
+        { XamlRoot = XamlRoot };
+        try { await window.ShowAsync(); }
+        finally
+        {
+            Volatile.Write(ref closed, true);
+            await opening;
+            if (tunnel.RemotePort != 0) await App.Tunnels.StopAsync(tunnel.Id);
         }
-        string? url = SshTunnelManager.BuildBrowserUrl(tunnel, state.BoundPort);
-        if (!string.IsNullOrEmpty(url)) OpsDesk.Core.Security.SafeLauncher.TryOpenBrowser(url, out _);
-        var stream = new StreamViewerDialog($"Port-forward — {name} (:{state.BoundPort})", host, rawCmd, isJob: false) { XamlRoot = XamlRoot };
-        await stream.ShowAsync();
+
+        async Task OpenAsync()
+        {
+            try
+            {
+                TunnelRuntimeState state = await App.Tunnels.StartAsync(tunnel, host.Config);
+                if (Volatile.Read(ref closed)) await App.Tunnels.StopAsync(tunnel.Id);
+                else if (state.Status != TunnelStatus.Active || state.BoundPort <= 0) window.Add("This PC could not connect: " + (state.LastError ?? "unknown error"));
+                else if (SshTunnelManager.BuildBrowserUrl(tunnel, state.BoundPort) is { Length: > 0 } url)
+                {
+                    window.Add($"Ready: {url}  (until you close this window)");
+                    SafeLauncher.TryOpenBrowser(url, out _);
+                }
+            }
+            catch (Exception ex) { window.Add("This PC could not connect: " + PageKit.Why(ex)); }
+        }
     }
 
     private async Task ShowOutputAsync(string title, Func<CancellationToken, Task<CommandExecutionResult>> run)

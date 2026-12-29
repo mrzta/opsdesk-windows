@@ -249,8 +249,8 @@ public sealed partial class BackupsPage : Page
     private void Render()
     {
         IReadOnlyList<BackupSet> sets = Sets();
-        _overview = BackupOverview.Create(_items, sets, DateTimeOffset.UtcNow);
-        SubText.Text = App.ViewModel.AllHosts.Count == 0 && _demo is null ? "Add a host to see what is and is not backed up." : _reading ? $"{_overview.Headline} · reading hosts…" : _hosts.Count > 0 && _hosts.Values.All(data => data.Error.Length > 0) ? (_hosts.Count == 1 ? "The server could not be read." : "None of the servers could be read.") : _overview.Headline;
+        _overview = BackupOverview.Create(_items, sets, DateTimeOffset.UtcNow, _reading);
+        SubText.Text = App.ViewModel.AllHosts.Count == 0 && _demo is null ? "Add a host to see what is and is not backed up." : !_reading && _hosts.Count > 0 && _hosts.Values.All(data => data.Error.Length > 0) ? (_hosts.Count == 1 ? "The server could not be read." : "None of the servers could be read.") : _overview.Headline;
         bool anyHost = App.ViewModel.AllHosts.Count > 0 || _demo is not null;
         Body.Visibility = anyHost ? Visibility.Visible : Visibility.Collapsed;
         NewSetButton.IsEnabled = RefreshButton.IsEnabled = anyHost;

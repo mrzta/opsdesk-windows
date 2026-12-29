@@ -142,7 +142,7 @@ public static class AiSetupWizard
             Visibility = App.ViewModel.AllHosts.Count == 0 ? Visibility.Visible : Visibility.Collapsed
         };
         hermesNoHostRow.Children.Add(PageKit.Text("No SSH hosts configured yet.", 11, true, PageKit.Warn));
-        hermesNoHostRow.Children.Add(PageKit.LinkButton("Discover & Import →", () =>
+        hermesNoHostRow.Children.Add(PageKit.LinkButton("Find servers →", () =>
         {
             navigateAfterClose = "discover";
             dlgRef?.Hide();

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::rules::{is_database, is_name, is_safe_path, is_snapshot};
 use super::sets::{
     ANY_TIME, Dump, MYSQL_PASSWORD, PODMAN, POSTGRES_DB, POSTGRES_PEER, POSTGRES_USER, STATE, archive_prefix, dumps, environment, is_restic,
-    is_streamed, source_name, tag, volume_path,
+    UNLOCK, is_streamed, source_name, tag, volume_device, volume_path,
 };
 use super::{Failure, Result, text_of};
 use crate::shell_quote;
@@ -134,9 +134,27 @@ impl<'a> Job<'a> {
     }
 
     /// Opens the repository and finds the files, for the commands after it.
-    fn open(&self) -> Steps {
+    fn open(&self, mode: &str) -> Steps {
         let mut steps = Steps::default();
-        steps.add("Open the repository", environment(self.set, self.repo).trim_end_matches("; ").to_owned());
+        let unlock = if is_restic(self.repo) { format!("\n{UNLOCK}") } else { String::new() };
+        steps.add("Open the repository", environment(self.set, self.repo).trim_end_matches("; ").to_owned() + &unlock);
+        if self.kind == "Volume" {
+            let volume = shell_quote(text_of(self.source, "volume"));
+            let path = volume_path(text_of(self.source, "volume"));
+            // Its containers have to stop, and then the drive is not there any more.
+            let elsewhere = "echo 'This volume is on another drive or folder. Restore it to a new directory and copy the files there.' >&2; exit 1";
+            // A volume that is gone is made again to restore into it. Its files are always in the same place.
+            let find = if matches!(mode, "Test" | "NewTarget") {
+                format!("VOLUME_PATH=$({path} 2>/dev/null) || VOLUME_PATH=\"$(docker info --format '{{{{.DockerRootDir}}}}')/volumes/\"{volume}/_data")
+            } else {
+                format!("LIVE=1\ndocker volume inspect {volume} >/dev/null 2>&1 || {{ LIVE=; docker volume create {volume} >/dev/null; }}\n\
+                     [ -z \"$({})\" ] || {{ {elsewhere}; }}\nVOLUME_PATH=$({path})", volume_device(text_of(self.source, "volume")))
+            };
+            steps.add("Find the volume", find);
+        }
+        if is_restic(self.repo) && self.snapshot == "latest" {
+            steps.add("Find the snapshot", self.find_newest());
+        }
         if !is_restic(self.repo) {
             // "latest" means the newest archive of this source; the pattern is the time in its name.
             let find = if self.snapshot == "latest" {
@@ -148,27 +166,45 @@ impl<'a> Job<'a> {
             let missing = "echo 'No snapshot of this source yet.' >&2; exit 1";
             steps.add("Find the snapshot", format!("ARCHIVE={find}\n[ -n \"$ARCHIVE\" ] || {{ {missing}; }}"));
         }
-        if self.kind == "Volume" {
-            steps.add("Find the volume", format!("VOLUME_PATH=$({})", volume_path(text_of(self.source, "volume"))));
-        }
         steps
     }
 
-    /// Every source has snapshots of its own, so the newest one is looked up by path. The host and the tag keep out other
-    /// servers with the same folder, and the safety snapshot that was made a moment ago.
-    fn restic_snapshot(&self, path: &str) -> String {
-        if self.snapshot != "latest" {
-            return shell_quote(self.snapshot);
+    /// Where the source is inside its snapshots, quoted.
+    fn path_inside(&self) -> String {
+        if is_streamed(self.source) {
+            let file = dumps(self.source, self.set).into_iter().next().map_or(String::new(), |dump| dump.file);
+            shell_quote(&format!("/{file}"))
+        } else if self.kind == "Volume" {
+            "\"$VOLUME_PATH\"".to_owned()
+        } else {
+            shell_quote(text_of(self.source, "path"))
         }
-        format!("latest --host {} --tag {} --path {path}", shell_quote(text_of(self.set, "hostName")), tag(self.set))
+    }
+
+    /// Every source has snapshots of its own, so the newest one is looked up by path. The host and the tag keep out other
+    /// servers with the same folder, and safety snapshots. Older scripts left snapshots without the file when a database was
+    /// down; those are passed over.
+    fn find_newest(&self) -> String {
+        format!(
+            "SNAPSHOT=\nfor id in $(restic snapshots --json --host {host} --tag {tag} --path {path} | grep -o '\"short_id\":\"[0-9a-f]*\"' | cut -d '\"' -f 4 | tac); do\n  \
+             if restic ls \"$id\" {path} | grep -xF -- {path} >/dev/null; then SNAPSHOT=$id; break; fi\n  \
+             echo \"Snapshot $id is empty, so an older one is used.\" >&2\ndone\n\
+             [ -n \"$SNAPSHOT\" ] || {{ echo 'No snapshot of this source yet.' >&2; exit 1; }}",
+            host = shell_quote(text_of(self.set, "hostName")),
+            tag = tag(self.set),
+            path = self.path_inside()
+        )
+    }
+
+    fn restic_snapshot(&self) -> String {
+        if self.snapshot == "latest" { "\"$SNAPSHOT\"".to_owned() } else { shell_quote(self.snapshot) }
     }
 
     /// Prints the dump of a streamed source.
     fn extract(&self) -> String {
         let file = dumps(self.source, self.set).into_iter().next().map_or(String::new(), |dump| dump.file);
         if is_restic(self.repo) {
-            let path = shell_quote(&format!("/{file}"));
-            format!("restic dump {} {path}", self.restic_snapshot(&path))
+            format!("restic dump {} {}", self.restic_snapshot(), self.path_inside())
         } else {
             format!("borg extract --stdout ::\"$ARCHIVE\" {}", shell_quote(&file))
         }
@@ -182,8 +218,7 @@ impl<'a> Job<'a> {
         let path = text_of(self.source, "path");
         let volume = self.kind == "Volume";
         if is_restic(self.repo) {
-            let path = if volume { "\"$VOLUME_PATH\"".to_owned() } else { shell_quote(path) };
-            format!("restic restore {} --target {target} --include {path}", self.restic_snapshot(&path))
+            format!("restic restore {} --target {target} --include {}", self.restic_snapshot(), self.path_inside())
         } else {
             let path = if volume { "\"${VOLUME_PATH#/}\"".to_owned() } else { shell_quote(path.trim_start_matches('/')) };
             format!("(cd {target} && borg extract ::\"$ARCHIVE\" {path})")
@@ -197,10 +232,13 @@ impl<'a> Job<'a> {
     /// A temporary database without network, filled from the snapshot and then counted.
     fn test_server(&self, steps: &mut Steps, temp: &str) {
         let extract = self.extract();
-        let password = "PASSWORD=\"$(openssl rand -hex 20)\"";
+        // One password for all: MariaDB reads another variable than the one its client is given.
+        let password = "PASSWORD=\"$PW\"";
+        // A dump of a newer PostgreSQL cannot be read by an older one.
+        let own_version = "\"postgres:$(pg_dump --version | grep -oE '[0-9]+' | head -n 1)-alpine\"";
         let (image, settings, ready, fill, count) = match self.kind {
             "Postgres" => (
-                self.image("postgres:16-alpine"),
+                self.image(own_version),
                 format!("-e POSTGRES_{password}"),
                 // Over TCP, because the image also starts a short-lived server on the socket.
                 "pg_isready -h 127.0.0.1 -U postgres".to_owned(),
@@ -217,7 +255,7 @@ impl<'a> Job<'a> {
                     .to_owned(),
             ),
             _ => (
-                self.image("mariadb:11"),
+                self.image(if self.kind == "MySql" { "mysql:8.4" } else { "mariadb:11" }),
                 format!("-e MARIADB_ROOT_{password} -e MYSQL_ROOT_{password}"),
                 Self::mysql("-h 127.0.0.1 -e 'select 1'"),
                 Self::mysql(""),
@@ -226,8 +264,8 @@ impl<'a> Job<'a> {
         };
         let settings = if settings.is_empty() { settings } else { settings + " " };
         steps.after.push(step("Remove the temporary container", format!("docker rm -fv {temp} >/dev/null 2>&1")));
-        steps.add("Start a temporary database", format!("docker run -d --network none --name {temp} {settings}{image} >/dev/null"));
-        let failed = "echo 'The temporary database did not start.' >&2; exit 1";
+        steps.add("Start a temporary database", format!("PW=$(openssl rand -hex 20)\ndocker run -d --network none --name {temp} {settings}{image} >/dev/null"));
+        let failed = format!("docker logs --tail 20 {temp} >&2; echo 'The temporary database did not start.' >&2; exit 1");
         steps.add(
             "Wait until it is ready",
             format!(
@@ -262,8 +300,14 @@ impl<'a> Job<'a> {
         match self.kind {
             "Redis" => {
                 steps.add("Restore the dump", format!("{} > {}", self.extract(), shell_quote(&format!("{folder}/dump.rdb"))));
-                let check = format!("docker run --rm --network none -v {dir}:/data {}", self.image("redis:7"));
-                steps.add("Check the dump", format!("{check} redis-check-rdb /data/dump.rdb"));
+                let find = "\"$(command -v redis-check-rdb || command -v valkey-check-rdb)\"";
+                let check = if self.has_container() {
+                    let code = shell_quote(&format!("{find} /data/dump.rdb"));
+                    format!("docker run --rm --network none -v {dir}:/data {} sh -c {code}", self.image(""))
+                } else {
+                    format!("{find} {}", shell_quote(&format!("{folder}/dump.rdb")))
+                };
+                steps.add("Check the dump", check);
             }
             "Sqlite" => {
                 let file = shell_quote(&format!("{folder}/restored.sqlite"));
@@ -284,6 +328,7 @@ impl<'a> Job<'a> {
         match self.kind {
             "Postgres" => {
                 steps.add("Create the new database", self.on_live(&format!("createdb -U {POSTGRES_USER} {to}")));
+                steps.add("Create roles that are missing", self.missing_roles());
                 let fill = format!("pg_restore -U {POSTGRES_USER} -d {to} --no-owner --exit-on-error");
                 steps.add("Restore into the new database", self.pipe_live(&self.extract(), &fill));
             }
@@ -332,8 +377,22 @@ impl<'a> Job<'a> {
     }
 
     fn in_place(&self, steps: &mut Steps, now: Moment) {
-        steps.add("Safety snapshot", self.safety_snapshot(now));
         let database = text_of(self.source, "database");
+        let safety = self.safety_snapshot(now);
+        if self.kind == "Mongo" {
+            // Dumps every database, so it also works when this one is gone.
+            steps.add("Safety snapshot", safety);
+        } else {
+            if let Some(look) = self.look_for_live_data() {
+                steps.add("Look for the live data", look);
+            }
+            let gone = "echo 'The live data is gone, so there is nothing to save first.'";
+            steps.add("Safety snapshot", format!("if [ -n \"$LIVE\" ]; then\n{safety}\nelse {gone}; fi"));
+        }
+        if self.kind == "Postgres" {
+            steps.add("Create the database if it is gone", format!("[ -n \"$LIVE\" ] || {}", self.on_live(&format!("createdb -U {POSTGRES_USER} {}", self.postgres_name()))));
+            steps.add("Create roles that are missing", self.missing_roles());
+        }
         let volume = self.kind == "Volume";
         if volume || !self.is_server() && self.has_container() {
             // Files that a running container has open cannot be replaced safely, so everything that uses the volume stops.
@@ -353,7 +412,7 @@ impl<'a> Job<'a> {
         }
         let command = match self.kind {
             "Postgres" => {
-                let name = if database.is_empty() { POSTGRES_DB.to_owned() } else { shell_quote(database) };
+                let name = self.postgres_name();
                 let fill = format!("pg_restore -U {POSTGRES_USER} -d {name} --clean --if-exists --no-owner --single-transaction");
                 self.pipe_live(&self.extract(), &fill)
             }
@@ -371,24 +430,84 @@ impl<'a> Job<'a> {
                 let path = text_of(self.source, "path");
                 let (live, wal, shm) = (shell_quote(path), shell_quote(&format!("{path}-wal")), shell_quote(&format!("{path}-shm")));
                 let copy = shell_quote(&format!("{path}.opsdesk-restore"));
-                // Written into the old file, which keeps its owner and permissions.
-                format!("{} > {copy}\n{}\nrm -f -- {wal} {shm}\ncat {copy} > {live}\nrm -f -- {copy}", self.extract(), quick_check(&copy))
+                let folder = shell_quote(path.rsplit_once('/').map_or("/", |(folder, _)| if folder.is_empty() { "/" } else { folder }));
+                // Written into the old file, which keeps its owner and permissions. A new one gets the owner of its folder.
+                format!(
+                    "mkdir -p {folder}\n{} > {copy}\n{}\nrm -f -- {wal} {shm}\ncat {copy} > {live}\nrm -f -- {copy}\n\
+                     [ -n \"$LIVE\" ] || chown --reference={folder} {live}",
+                    self.extract(),
+                    quick_check(&copy)
+                )
             }
             _ => {
                 self.check_files(steps);
-                self.extract_to("/")
+                let restore = self.extract_to("/");
+                if is_restic(self.repo) {
+                    // restic before 0.16 cannot restore a link where there is one already.
+                    format!(
+                        "BASE={}\nrestic ls --recursive {} \"$BASE\" | while IFS= read -r item; do\n  \
+                         case \"$item\" in \"$BASE\"/*) [ ! -L \"$item\" ] || rm -f -- \"$item\";; esac\ndone\n{restore}",
+                        self.path_inside(),
+                        self.restic_snapshot()
+                    )
+                } else {
+                    restore
+                }
             }
         };
         let title = if self.is_server() { "Restore over the live database" } else { "Restore over the live files" };
         steps.run.push(Step { title, command, destructive: true });
     }
 
-    /// restic also succeeds when the snapshot has none of the files, for example because it is one of another source.
+    fn postgres_name(&self) -> String {
+        let database = text_of(self.source, "database");
+        if database.is_empty() { POSTGRES_DB.to_owned() } else { shell_quote(database) }
+    }
+
+    /// Sets LIVE when there is something to save before it is replaced. Fails when the database does not answer.
+    fn look_for_live_data(&self) -> Option<String> {
+        let database = text_of(self.source, "database");
+        Some(match self.kind {
+            "Postgres" => {
+                let query = "select 1 from pg_database where datname = :'db'";
+                let code = format!("db={}; echo \"{query}\" | psql -U {POSTGRES_USER} -d postgres -At -v db=\"$db\"", self.postgres_name());
+                format!("LIVE=$({})", self.on_live(&code))
+            }
+            "MariaDb" | "MySql" => {
+                let name = if database.is_empty() { "\"${MYSQL_DATABASE:-$MARIADB_DATABASE}\"".to_owned() } else { shell_quote(database) };
+                let query = "-N -e \"select 1 from information_schema.schemata where schema_name = '$db'\"";
+                format!("LIVE=$({})", self.on_live(&format!("db={name}; {}", Self::mysql(query))))
+            }
+            // Finding the volume told already.
+            "Volume" => return None,
+            _ => format!("LIVE=\n[ ! -e {} ] || LIVE=1", shell_quote(text_of(self.source, "path"))),
+        })
+    }
+
+    /// Rights in the dump name roles, and on a new server they do not exist yet. Roles that do exist keep their password.
+    fn missing_roles(&self) -> String {
+        let Some(roles) = dumps(self.source, self.set).into_iter().nth(1) else { return ":".to_owned() };
+        let (file, host) = (shell_quote(&format!("/{}", roles.file)), shell_quote(text_of(self.set, "hostName")));
+        let read = if is_restic(self.repo) {
+            format!("restic dump latest --host {host} --tag {} --path {file} {file}", tag(self.set))
+        } else {
+            let pattern = shell_quote(&(archive_prefix(self.set, self.source, 1) + ANY_TIME));
+            format!("borg extract --stdout ::\"$(borg list --glob-archives {pattern} --last 1 --short)\" {}", shell_quote(&roles.file))
+        };
+        let known = self.on_live(&format!("psql -U {POSTGRES_USER} -d postgres -Atc 'select quote_ident(rolname) from pg_roles'"));
+        let missing = "awk -v known=\"$KNOWN\" 'BEGIN { n = split(known, names, \"\\n\"); for (i = 1; i <= n; i++) have[names[i]] = 1 } \
+                       ($1 == \"CREATE\" || $1 == \"ALTER\") && $2 == \"ROLE\" { name = $3; sub(/;$/, \"\", name); if (!(name in have)) print }'";
+        let run = self.pipe_live(&format!("{{ {read} || true; }} | {missing}"), &format!("psql -U {POSTGRES_USER} -d postgres -q"));
+        format!("KNOWN=$({known})\n{run}")
+    }
+
+    /// restic also succeeds when the snapshot has none of the files, for example because it is one of another source. The
+    /// newest one was checked when it was found.
     fn check_files(&self, steps: &mut Steps) {
-        if is_restic(self.repo) {
-            let path = if self.kind == "Volume" { "\"$VOLUME_PATH\"".to_owned() } else { shell_quote(text_of(self.source, "path")) };
+        if is_restic(self.repo) && self.snapshot != "latest" {
+            let path = self.path_inside();
             let missing = "echo 'This snapshot has no files of this source.' >&2; exit 1";
-            let list = format!("restic ls {} {path} | grep -xF -- {path} >/dev/null", self.restic_snapshot(&path));
+            let list = format!("restic ls {} {path} | grep -xF -- {path} >/dev/null", self.restic_snapshot());
             // Before anything stops.
             let at = steps.run.iter().position(|step| step.destructive).unwrap_or(steps.run.len());
             steps.run.insert(at, step("Check the snapshot", format!("{list} || {{ {missing}; }}")));
@@ -452,12 +571,12 @@ pub fn plan(args: &Value) -> Result<Value> {
     let job = Job::new(args);
     let (source, name, bytes) = (job.source, source_name(job.source), job.source["sizeBytes"].as_i64());
     let mut target = text_of(args, "target").trim().to_owned();
-    let (mut steps, mut warnings, mut can_run) = (job.open(), Vec::new(), true);
+    let mode = text_of(args, "mode");
+    let (mut steps, mut warnings, mut can_run) = (job.open(mode), Vec::new(), true);
     let mut stop = |warning: &str| {
         can_run = false;
         warnings.push(warning.to_owned());
     };
-    let mode = text_of(args, "mode");
     match mode {
         "Test" => {
             let temp = format!("opsdesk-restore-{}", slug(name));

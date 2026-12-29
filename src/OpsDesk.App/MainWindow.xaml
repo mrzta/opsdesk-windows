@@ -165,11 +165,14 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <InfoBar x:Name="UpdateBar" Margin="24,8,24,0" Severity="Informational" CloseButtonClick="OnUpdateBarClosed">
-                    <InfoBar.ActionButton>
-                        <Button x:Name="UpdateBarButton" Click="OnUpdateBarClick" />
-                    </InfoBar.ActionButton>
-                </InfoBar>
+                <StackPanel>
+                    <InfoBar x:Name="UpdateBar" Margin="24,8,24,0" Severity="Informational" CloseButtonClick="OnUpdateBarClosed">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="UpdateBarButton" Click="OnUpdateBarClick" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                    <InfoBar x:Name="ProblemBar" Margin="24,8,24,0" Severity="Error" Title="That did not work" />
+                </StackPanel>
                 <Frame x:Name="ContentFrame" Grid.Row="1" />
             </Grid>
         </NavigationView>

@@ -353,9 +353,14 @@ public sealed partial class ContainersPage
         SubText.Text = hosts.Count == 0
             ? "Add a server to see its containers."
             : loaded == 0
-            ? hosts.Any(StillReading) ? "Reading containers…" : hosts.Count == 1 ? "The server could not be read." : "None of the servers could be read."
+            ? hosts.Any(StillReading) ? "Reading containers…"
+                : hosts.All(HasNoEngine) ? hosts.Count == 1 ? "There is no Docker or Podman on this server." : "There is no Docker or Podman on these servers."
+                : hosts.Count == 1 ? "The server could not be read." : "None of the servers could be read."
             : $"{running} running · {stopped} stopped · {unhealthy} unhealthy · {(updatesKnown ? $"{updates} updates available · " : "")}{hosts.Count} host{(hosts.Count == 1 ? "" : "s")} · live every 15 s{demo}";
     }
+
+    /// <summary>The server answered, and it has nothing to show here. That is no problem.</summary>
+    private static bool HasNoEngine(HostCardViewModel h) => App.Containers.For(h.Id) is { Loaded: true, Inventory.Error: InventoryError.NotInstalled };
 
     /// <summary>Nothing has answered yet, but it still can: the first connection is on its way, or the containers of a reachable server are.</summary>
     private static bool StillReading(HostCardViewModel h) => !h.HasMetrics || (h.IsOnline && !App.Containers.For(h.Id).Loaded);
@@ -516,7 +521,7 @@ public sealed partial class ContainersPage
             if (!hc.Inventory.Ok)
             {
                 if (StillReading(h)) checking++;
-                else unchecked_++;
+                else if (!HasNoEngine(h)) unchecked_++;
                 continue;
             }
 
@@ -537,6 +542,8 @@ public sealed partial class ContainersPage
                 "", StatusColors.Critical, () => SetQuickFilter("problems"), "Show problem containers");
         else if (!anyOk && checking > 0)
             AddTile(0, "Problems", "Checking…", "Reading containers", "", StatusColors.Neutral, () => { }, "Containers are still loading");
+        else if (!anyOk && unchecked_ == 0)
+            AddTile(0, "Problems", "—", "No Docker or Podman", "\uE738", StatusColors.Neutral, () => { }, "There are no containers to check");
         else if (unchecked_ > 0)
             AddTile(0, "Problems", anyOk ? "None found" : "Not checked", anyOk ? notChecked : "No server could be read", "", StatusColors.Warning, () => SetQuickFilter("problems"), "Some hosts couldn't be checked");
         else
@@ -852,7 +859,7 @@ public sealed partial class ContainersPage
             var link = new HyperlinkButton { Content = label, Padding = new Thickness(0), MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left };
             ToolTipService.SetToolTip(link, $"{tip}\nOpen {url}");
             AutomationProperties.SetName(link, $"Open {text} for {c.Name}, container port {m.ContainerPort}");
-            link.Click += (_, _) => _ = Launcher.LaunchUriAsync(new Uri(url));
+            link.Click += (_, _) => OpsDesk.Core.Security.SafeLauncher.TryOpenBrowser(url, out _);
             p.Children.Add(link);
         }
 

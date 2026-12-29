@@ -19,6 +19,8 @@ public static class PageKit
         System.Net.Http.HttpRequestException { StatusCode: null } => "The address could not be reached. Check the address and your internet connection.",
         TaskCanceledException { InnerException: TimeoutException } => "There was no answer in time. Try again.",
         AggregateException { InnerException: { } inner } => Why(inner),
+        // Without the name of a parameter, which .NET puts behind the message.
+        ArgumentException { ParamName: { Length: > 0 } name } => ex.Message.Replace($" (Parameter '{name}')", "", StringComparison.Ordinal),
         _ => OpsDesk.Core.Fleet.Reachability.Explain(ex.Message)
     };
 
@@ -221,6 +223,19 @@ public static class PageKit
     {
         "terminal", "tunnels", "files", "ai", "docker", "proxmox", "backups", "databases", "security", "certs"
     };
+
+    /// <summary>Keeps the main button of a window off while the one field it cannot do without is empty.</summary>
+    public static void Require(ContentDialog window, TextBox field, Button? test = null)
+    {
+        void Sync()
+        {
+            bool filled = !string.IsNullOrWhiteSpace(field.Text);
+            window.IsPrimaryButtonEnabled = filled;
+            if (test is not null) test.IsEnabled = filled;
+        }
+        field.TextChanged += (_, _) => Sync();
+        Sync();
+    }
 
     public static HyperlinkButton LinkButton(string text, Action onClick, string? tooltip = null)
     {

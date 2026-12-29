@@ -311,9 +311,9 @@ fn build_command(operation: &str, a: &Args) -> Checked<String> {
                 _ => return argument("Kind must be 'pod' or 'service'."),
             };
             let (ns, name) = (a.single_namespace()?, a.name("name", "Name")?);
-            let local = a.in_range("local_port", 1, 65535, "Local port must be 1-65535.")?;
             let remote = a.in_range("remote_port", 1, 65535, "Remote port must be 1-65535.")?;
-            run(format!("K port-forward {kind}/{name} -n {ns} --address 127.0.0.1 {local}:{remote}"))
+            // Without a port in front, kubectl listens on a free one of the server and prints which.
+            run(format!("K port-forward {kind}/{name} -n {ns} --address 127.0.0.1 :{remote} 2>&1"))
         }
         "delete_pod" => run(format!("K delete pod -n {} {}", a.single_namespace()?, a.name("name", "Pod name")?)),
         "drain" | "cordon" | "uncordon" => {
@@ -733,6 +733,12 @@ fn parse_pods(text: &str) -> Value {
     pods.into_iter().map(|pod| pod.3).collect()
 }
 
+/// The port of the server that `kubectl port-forward` listens on, from "Forwarding from 127.0.0.1:43211 -> 80".
+fn forwarded_port(line: &str) -> Option<u16> {
+    let (from, _) = line.trim().strip_prefix("Forwarding from 127.0.0.1:")?.split_once(" -> ")?;
+    from.parse().ok().filter(|port| *port > 0)
+}
+
 fn parse_nodes(text: &str) -> Value {
     let mut nodes = Vec::new();
     for item in whole_items(text) {
@@ -761,7 +767,8 @@ fn parse_nodes(text: &str) -> Value {
         // Kubernetes has no CPU-pressure condition; PIDPressure is shown in its place.
         nodes.push(json!({"name":name,"ready":condition("Ready"),"roles":sorted(roles).join(","),
             "kubeletVersion":raw_str(at(&item, &["status", "nodeInfo"]), "kubeletVersion"),
-            "cpuPressure":condition("PIDPressure"),"memoryPressure":condition("MemoryPressure")}));
+            "cpuPressure":condition("PIDPressure"),"memoryPressure":condition("MemoryPressure"),
+            "cordoned":at(&item, &["spec", "unschedulable"]) == &Value::Bool(true)}));
     }
     sorted_by(nodes, &["name"])
 }
@@ -2016,6 +2023,7 @@ pub extern "C" fn opsdesk_k8s_parse(
         "flux" => parse_flux(text, false),
         "flux_helm" => parse_flux(text, true),
         "argo" => parse_argo(text),
+        "forwarded_port" => forwarded_port(text).map(|port| json!({ "port": port })).into_iter().collect(),
         "certificate_probe" => parse_certificate_probe(text, options.raw("tool"), options.text("now")),
         _ => return ptr::null_mut(),
     };
@@ -2057,6 +2065,14 @@ pub extern "C" fn opsdesk_k8s_format_quantity(
 mod tests {
     use super::*;
     use std::ffi::CString;
+
+    #[test]
+    fn a_port_forward_uses_a_free_port_of_the_server_and_says_which() {
+        assert_eq!(forwarded_port("Forwarding from 127.0.0.1:43211 -> 80\n"), Some(43211));
+        for other in ["Forwarding from [::1]:43211 -> 80", "Handling connection for 43211", "error: unable to forward port", "Forwarding from 127.0.0.1:0 -> 80", ""] {
+            assert_eq!(forwarded_port(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn native_commands_quote_and_validate() {

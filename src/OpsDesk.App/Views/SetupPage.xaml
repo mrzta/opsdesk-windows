@@ -19,7 +19,7 @@
                     <TextBlock x:Name="SubText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>
                 <Button Grid.Column="1" x:Name="DetectButton" Content="Detect services on my hosts" VerticalAlignment="Center" Click="OnDetectClick" />
-                <Button Grid.Column="2" Content="Discover &amp; Import" VerticalAlignment="Center" Click="OnDiscoverClick" />
+                <Button Grid.Column="2" Content="Find servers" VerticalAlignment="Center" Click="OnDiscoverClick" />
                 <Button Grid.Column="3" Content="Reset progress" VerticalAlignment="Center" Click="OnResetClick" />
             </Grid>
 

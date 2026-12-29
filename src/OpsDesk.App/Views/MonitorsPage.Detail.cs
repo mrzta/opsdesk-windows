@@ -26,12 +26,11 @@ public sealed partial class MonitorDetailView : Grid
     }
 
     private TimeSpan _range = TimeSpan.FromHours(24);
-    private readonly Canvas _chart = new() { Height = 170 };
+    private Canvas _chart = new();
 
     public MonitorDetailView()
     {
         Padding = new Thickness(12, 4, 12, 16);
-        _chart.SizeChanged += (_, _) => DrawChart();
     }
 
     private static TextBlock Label(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["SectionLabelStyle"] };
@@ -74,7 +73,11 @@ public sealed partial class MonitorDetailView : Grid
         Grid.SetColumn(ranges, 1);
         chartHead.Children.Add(ranges);
         chartBox.Children.Add(chartHead);
-        chartBox.Children.Add(_chart);
+        // A new one each time: the previous chart can still belong to its old frame, and an element with two parents ends the app.
+        var chart = new Canvas { Height = 170 };
+        chart.SizeChanged += (_, _) => { if (ReferenceEquals(chart, _chart)) DrawChart(); };
+        _chart = chart;
+        chartBox.Children.Add(chart);
         chartBox.Children.Add(Small("Solid: p95 from this PC · thin: p50 · dashed: from host · red band: incident · grey: no data (OpsDesk closed or PC asleep) · hatched: maintenance · line: degraded threshold", PageKit.Muted));
         left.Children.Add(Panel(chartBox));
 
@@ -102,7 +105,7 @@ public sealed partial class MonitorDetailView : Grid
         if (m.LastPc is { } pc)
         {
             resp.Children.Add(Small($"This PC · {pc.TimeUtc.LocalDateTime:G} · {(pc.Success ? "OK" : "Failed")} · {pc.Message} · {MonitorFormat.Ms(pc.LatencyMs)}"));
-            if (m.LastHost is { } h) resp.Children.Add(Small(h.Skipped ? "Host · skipped (host unreachable)" : $"Host · {h.TimeUtc.LocalDateTime:T} · {(h.Success ? "OK" : "Failed")} · {h.Message}"));
+            if (m.LastHost is { } h) resp.Children.Add(Small(h.Skipped ? $"Host · {h.Message}" : $"Host · {h.TimeUtc.LocalDateTime:T} · {(h.Success ? "OK" : "Failed")} · {h.Message}"));
             if (!string.IsNullOrWhiteSpace(pc.Detail))
                 resp.Children.Add(new TextBlock { Text = pc.Detail, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 11, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxLines = 14, Foreground = PageKit.Muted });
             if (m.CertDays is { } d) resp.Children.Add(Small($"TLS certificate: {(d < 0 ? "expired" : $"{d} days left")} (details in Certs & DNS)"));

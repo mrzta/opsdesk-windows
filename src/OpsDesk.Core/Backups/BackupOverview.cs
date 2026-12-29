@@ -17,14 +17,15 @@ public sealed record BackupRow(
 /// <summary>Everything the overview shows, in display order. The wording, order and counts come from the Rust core.</summary>
 public sealed record BackupOverview(string Headline, IReadOnlyList<BackupFilterCount> Filters, IReadOnlyList<BackupRow> Rows)
 {
-    public static BackupOverview Create(IEnumerable<ProtectedItem> items, IEnumerable<BackupSet> sets, DateTimeOffset now)
+    public static BackupOverview Create(IEnumerable<ProtectedItem> items, IEnumerable<BackupSet> sets, DateTimeOffset now, bool reading = false)
     {
         JsonNode?[] all = items.Select(item => CoreReply.Node(item, BackupCoreJson.Default.ProtectedItem)).ToArray();
         return BackupCore.Get("overview", new()
         {
             ["items"] = new JsonArray(all),
             ["sets"] = new JsonArray(sets.Select(BackupCore.Node).ToArray()),
-            ["now"] = BackupCore.Time(now)
+            ["now"] = BackupCore.Time(now),
+            ["reading"] = reading
         }, BackupCoreJson.Default.BackupOverview);
     }
 }

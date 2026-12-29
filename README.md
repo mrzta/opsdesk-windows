@@ -7,7 +7,7 @@ Built on **.NET 11** and **WinUI 3**. MIT licensed.
 ## Get started in a minute
 
 1. Install OpsDesk (Microsoft Store, the installer, or the single `OpsDesk.exe` from the releases page).
-2. Open **Discover & Import**. OpsDesk can read your `~/.ssh/config` and `known_hosts`, or scan your local network for SSH servers. Tick the ones you want.
+2. Open **Find servers**. OpsDesk can read your `~/.ssh/config` and `known_hosts`, or scan your local network for SSH servers. Tick the ones you want.
 3. Open a host and set how it signs in (your SSH key, or a password saved encrypted for your Windows user, or a KeePass entry).
 
 You can also add a server by hand, or import a hosts file exported from another PC.

@@ -33,8 +33,8 @@ public static class SnippetRunner
                     XamlRoot = root,
                     Title = "No hosts configured",
                     Content = PageKit.Text("Add or import at least one SSH host before running snippets."),
-                    PrimaryButtonText = "Discover & Import →",
-                    SecondaryButtonText = "Open Overview",
+                    PrimaryButtonText = "Find servers →",
+                    SecondaryButtonText = "Open Fleet",
                     CloseButtonText = "Cancel",
                     DefaultButton = ContentDialogButton.Primary
                 };

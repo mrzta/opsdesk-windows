@@ -353,6 +353,7 @@ public sealed partial class CertificatesPage : Page
     {
         var box = new TextBox { AcceptsReturn = true, MinHeight = 100, PlaceholderText = "example.com\napp.example.com:8443", Header = "Domains (one per line, optional :port)" };
         var dlg = new ContentDialog { XamlRoot = XamlRoot, Title = "Add domains", Content = box, PrimaryButtonText = "Add", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
+        PageKit.Require(dlg, box);
         if (await DialogGate.ShowAsync(dlg) != ContentDialogResult.Primary) return;
         AddTargets(box.Text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
         await CheckAllAsync();

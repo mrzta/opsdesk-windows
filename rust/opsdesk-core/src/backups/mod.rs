@@ -104,6 +104,8 @@ pub extern "C" fn opsdesk_backup_call(operation: *const c_char, args: *const c_c
 }
 
 #[cfg(test)]
+mod real_tests;
+#[cfg(test)]
 mod script_tests;
 
 #[cfg(test)]

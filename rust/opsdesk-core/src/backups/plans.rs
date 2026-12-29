@@ -151,6 +151,7 @@ pub fn backup_script(plan: &Value) -> Result<String> {
 set -uo pipefail
 set -a; . {ROOT}/{name}/repo.env; set +a
 export HOME=/root
+restic unlock >/dev/null 2>&1 || true
 args=(--tag {tag} --host "$(hostname)"{excludes})
 restic backup "${{args[@]}}"{paths}
 rc=$?
@@ -214,8 +215,9 @@ pub fn install_script(plan: &Value) -> Result<String> {
     script += &write(&format!("/etc/systemd/system/{unit}.timer"), &timer_unit(plan)?, "644");
     script += &format!(
         "( set -a; . {dir}/repo.env; set +a; export HOME=/root; \
-         restic cat config >/dev/null 2>&1 && echo 'Repository already initialised.' || restic init )\n\
-         systemctl daemon-reload\nsystemctl enable --now {unit}.timer\n"
+         {} )\n\
+         systemctl daemon-reload\nsystemctl enable --now {unit}.timer\n",
+        super::sets::open_or_create("echo 'Repository already initialised.'")
     );
     if plan["runFirstBackup"] == true {
         script += &format!("systemctl start --no-block {unit}.service && echo 'First backup started in the background.'\n");

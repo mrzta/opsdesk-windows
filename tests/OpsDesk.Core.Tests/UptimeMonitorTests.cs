@@ -224,6 +224,16 @@ public class HostSideCheckTests
     }
 
     [Fact]
+    public void A_host_without_curl_and_wget_says_nothing_about_the_site()
+    {
+        CheckResult none = HostSideCheck.Parse(Http(), "@@HC tool=none fail=neither curl nor wget is installed", DateTimeOffset.UtcNow);
+        Assert.True(none.Skipped);
+        Assert.Equal("Not checked from the host: neither curl nor wget is installed", none.Message);
+        var tracker = new IncidentTracker();
+        for (int i = 0; i < 4; i++) Assert.Equal(IncidentChange.None, tracker.Apply(Guid.NewGuid(), none));
+    }
+
+    [Fact]
     public void Parse_Dns_MatchesExpected()
     {
         var d = new MonitorDefinition { Kind = MonitorKind.Dns, Target = "example.com", DnsExpected = "203.0.113.5" };

@@ -628,6 +628,9 @@ pub extern "C" fn opsdesk_hostside_parse(
     let tail = binding.strip_prefix("@@HC").unwrap_or("").trim();
     let kv = tagged_pairs(tail);
     let tool = kv.get("tool").copied().unwrap_or("?");
+    if tool == "none" {
+        return return_text(&json!({"success":false,"latency_ms":0,"message":format!("Not checked from the host: {}", kv.get("fail").copied().unwrap_or("no tool for it")),"http_status":Value::Null,"skipped":true,"detail":Value::Null,"time_ticks":time}).to_string());
+    }
     if let Some(fail) = kv.get("fail") {
         let mut short = fail.chars().take(120).collect::<String>();
         if short.len() < fail.len() {
